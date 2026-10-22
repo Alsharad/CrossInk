@@ -1,4 +1,24 @@
-> **This is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)** with a focus on improved fonts and minimal reading stats.
+> **CrossInk Headers is a personal fork of [CrossInk](https://github.com/uxjulia/CrossInk)** that adds **custom HTTP request headers for OPDS catalogs**, so the reader can browse and download from a catalog behind Cloudflare Access or a similar gateway.
+>
+> CrossInk itself is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) with a focus on improved fonts and minimal reading stats; everything below the next section is CrossInk's own description.
+
+## What this fork adds
+
+- **Custom headers per OPDS server.** In the device's web settings page (File Transfer → Join a Network, then open the address it shows), each OPDS server has a **Custom Headers** box: one `Name: Value` per line. For a Cloudflare Access service token:
+  ```
+  CF-Access-Client-Id: <id>.access
+  CF-Access-Client-Secret: <secret>
+  ```
+  Blank lines and `#` comments are ignored; a malformed line or an empty value is rejected with the line number.
+- **Sent on every catalog, search and download request** to that server, and never to another host a request is redirected to.
+- **Stored like passwords:** obfuscated with the device key on the SD card and never sent back to the browser (the page shows only the saved header names). Leave the box empty to keep them, or tick *Clear saved headers*.
+- The device's OPDS server screen shows how many headers are set.
+- The version reads **CrossInk Headers** (Settings → System), `/api/status` reports a `-headers` version, and *Check for Updates* looks at [this fork's releases](https://github.com/Alsharad/CrossInk/releases) instead of CrossInk's, so an upstream update never replaces it.
+
+The same feature for KOReader is [opds_plus.koplugin (headers fork)](https://github.com/Alsharad/opds_plus.koplugin).
+
+---
+
 
 ### Supported Devices
 
