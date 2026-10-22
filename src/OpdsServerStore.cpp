@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "CrossPointSettings.h"
+#include "network/CustomHttpHeaders.h"
 
 namespace {
 constexpr char FILENAME_FORMAT_AUTHOR_TITLE[] = "author_title";
@@ -40,6 +41,7 @@ void OpdsServerStore::toJson(JsonDocument& doc) const {
     obj["url"] = server.url;
     obj["username"] = server.username;
     obj["password_obf"] = obfuscation::obfuscateToBase64(server.password);
+    if (!server.headers.empty()) obj["headers_obf"] = obfuscation::obfuscateToBase64(server.headers);
     obj["filenameFormat"] = opdsFilenameFormatToJson(server.filenameFormat);
   }
 }
@@ -71,6 +73,17 @@ bool OpdsServerStore::fromJson(JsonVariantConst doc) {
     }
     if (status == obfuscation::DecodeStatus::INVALID && server.password.empty()) {
       LOG_ERR("OPS", "Ignoring unreadable password for OPDS server: %s", server.name.c_str());
+    }
+    const char* headersObf = obj["headers_obf"] | "";
+    if (headersObf[0] != '\0') {
+      // Headers were added after the validated format, so anything else is corrupt.
+      obfuscation::DecodeStatus headersStatus = obfuscation::DecodeStatus::INVALID;
+      server.headers =
+          obfuscation::deobfuscateFromBase64(headersObf, CustomHttpHeaders::MAX_TEXT_LENGTH, &headersStatus);
+      if (headersStatus != obfuscation::DecodeStatus::VALIDATED) {
+        server.headers.clear();
+        LOG_ERR("OPS", "Ignoring unreadable custom headers for OPDS server: %s", server.name.c_str());
+      }
     }
     servers.push_back(std::move(server));
   }

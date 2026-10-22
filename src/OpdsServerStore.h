@@ -19,6 +19,9 @@ struct OpdsServer {
   std::string url;
   std::string username;
   std::string password;  // Plaintext in memory; obfuscated with hardware key on disk
+  // Custom request headers as typed, one "Name: Value" per line (see CustomHttpHeaders.h).
+  // They usually carry access tokens, so they are obfuscated on disk like the password.
+  std::string headers;
   OpdsFilenameFormat filenameFormat = OpdsFilenameFormat::AUTHOR_TITLE;
 };
 

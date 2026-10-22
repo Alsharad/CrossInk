@@ -188,6 +188,32 @@ h2 {
 .opds-server .setting-row:last-child {
       border-bottom: none;
     }
+.setting-row-stacked {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+.setting-row-stacked .setting-control textarea {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85em;
+      background: var(--card-bg);
+      color: var(--font-color);
+      resize: vertical;
+    }
+.setting-row-stacked .setting-control textarea:focus {
+      outline: none;
+      border-color: var(--accent-color);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+.opds-headers-clear {
+      font-size: 0.9em;
+      color: var(--label-color);
+    }
 .opds-actions {
       display: flex;
       gap: 8px;

@@ -51,6 +51,9 @@ class HttpDownloader {
     // Borrowed only for this synchronous request. Basic credentials are sent
     // only to this origin; empty keeps the request URL as the credential origin.
     std::string_view authorizationOrigin;
+    // Borrowed like authorizationOrigin: per-server "Name: Value" lines (see
+    // CustomHttpHeaders.h), sent only while the request stays on that origin.
+    std::string_view customHeaders;
     // Download to "<destPath>.part" and rename it over destPath only once the
     // transfer succeeds, so a failed or interrupted download never replaces
     // (or deletes) an existing file and never leaves a truncated one behind

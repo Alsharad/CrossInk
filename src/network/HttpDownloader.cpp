@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "AppVersion.h"
+#include "network/CustomHttpHeaders.h"
 #include "network/DownloadFileSwap.h"
 #include "network/HttpRedirectPolicy.h"
 #include "network/WifiPowerSaveGuard.h"
@@ -109,7 +110,7 @@ struct Sink {
 };
 
 void setRequestHeaders(esp_http_client_handle_t client, const std::string& username, const std::string& password,
-                       size_t resumeOffset, bool sendAuthorization) {
+                       size_t resumeOffset, bool sendAuthorization, const std::string_view customHeaders) {
   esp_http_client_set_header(client, "User-Agent", AppVersion::userAgent());
   esp_http_client_set_header(client, "Connection", "close");
   if (resumeOffset > 0) {
@@ -123,6 +124,9 @@ void setRequestHeaders(esp_http_client_handle_t client, const std::string& usern
     const String header = "Basic " + base64::encode(credentials.c_str());
     esp_http_client_set_header(client, "Authorization", header.c_str());
   }
+  CustomHttpHeaders::forEach(customHeaders, [client](const char* name, const char* value) {
+    esp_http_client_set_header(client, name, value);
+  });
 }
 
 void logTlsError(esp_http_client_handle_t client, const char* phase) {
@@ -139,7 +143,7 @@ void logTlsError(esp_http_client_handle_t client, const char* phase) {
 HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::string& username,
                                             const std::string& password,
                                             const HttpRedirectPolicy::Url& credentialOrigin, const bool hasCredentials,
-                                            Sink& sink, const size_t bufferSize) {
+                                            const std::string_view customHeaders, Sink& sink, const size_t bufferSize) {
   (void)bufferSize;  // SecureHttpClient owns one fixed 1024-byte streaming buffer.
   std::string currentUrl = url;
   ProgressNotifier progressNotifier(sink.progress);
@@ -149,6 +153,11 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
     const bool currentParsed = HttpRedirectPolicy::parseUrl(currentUrl, currentOrigin);
     const bool sendAuthorization =
         currentParsed && HttpRedirectPolicy::shouldSendAuthorization(currentOrigin, credentialOrigin, hasCredentials);
+    // Custom headers follow the same origin rule as Basic auth: a redirect to
+    // another host (e.g. a CDN) must not receive the server's access tokens.
+    const std::string_view hopHeaders = currentParsed && HttpRedirectPolicy::sameOrigin(currentOrigin, credentialOrigin)
+                                            ? customHeaders
+                                            : std::string_view();
 
     freeink::SecureHttpClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
@@ -173,6 +182,8 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
       const String encoded = base64::encode(credentials.c_str());
       http.addHeader("Authorization", std::string("Basic ") + encoded.c_str());
     }
+    CustomHttpHeaders::forEach(hopHeaders,
+                               [&http](const char* name, const char* value) { http.addHeader(name, value); });
 
     LOG_DBG("HTTP", "wolfSSL GET: %s", UrlUtils::forLog(currentUrl).c_str());
     const int status = http.GET(
@@ -261,7 +272,7 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
 HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::string& username,
                                             const std::string& password,
                                             const HttpRedirectPolicy::Url& credentialOrigin, const bool hasCredentials,
-                                            Sink& sink, const size_t bufferSize) {
+                                            const std::string_view customHeaders, Sink& sink, const size_t bufferSize) {
   std::string currentUrl = url;
 
   for (uint8_t hop = 0; hop < MAX_REDIRECTS; ++hop) {
@@ -269,6 +280,11 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
     const bool currentParsed = HttpRedirectPolicy::parseUrl(currentUrl, currentOrigin);
     const bool sendAuthorization =
         currentParsed && HttpRedirectPolicy::shouldSendAuthorization(currentOrigin, credentialOrigin, hasCredentials);
+    // Custom headers follow the same origin rule as Basic auth: a redirect to
+    // another host (e.g. a CDN) must not receive the server's access tokens.
+    const std::string_view hopHeaders = currentParsed && HttpRedirectPolicy::sameOrigin(currentOrigin, credentialOrigin)
+                                            ? customHeaders
+                                            : std::string_view();
     std::string redirectLocation;
 
     esp_http_client_config_t config = {};
@@ -288,7 +304,7 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
       return HttpDownloader::HTTP_ERROR;
     }
 
-    setRequestHeaders(client, username, password, sink.resumeOffset, sendAuthorization);
+    setRequestHeaders(client, username, password, sink.resumeOffset, sendAuthorization, hopHeaders);
 
     esp_err_t err = esp_http_client_open(client, 0);
     if (err != ESP_OK) {
@@ -440,20 +456,22 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
 }
 
 HttpDownloader::DownloadError runGet(const std::string& url, const std::string& username, const std::string& password,
-                                     const std::string_view authorizationOrigin, Sink& sink, const size_t bufferSize,
-                                     const HttpDownloader::Transport transport) {
+                                     const std::string_view authorizationOrigin, const std::string_view customHeaders,
+                                     Sink& sink, const size_t bufferSize, const HttpDownloader::Transport transport) {
   HttpRedirectPolicy::Url credentialOrigin;
   const std::string_view credentialUrl = authorizationOrigin.empty() ? std::string_view(url) : authorizationOrigin;
-  const bool hasCredentials =
-      !username.empty() && !password.empty() && HttpRedirectPolicy::parseUrl(credentialUrl, credentialOrigin);
+  const bool originParsed = HttpRedirectPolicy::parseUrl(credentialUrl, credentialOrigin);
+  const bool hasCredentials = !username.empty() && !password.empty() && originParsed;
+  // Without a parsed origin there is nothing to scope the headers to, so send none.
+  const std::string_view scopedHeaders = originParsed ? customHeaders : std::string_view();
 #if defined(FREEINK_NET_WOLFSSL)
   if (transport == HttpDownloader::Transport::WOLFSSL) {
-    return runGetWolfSsl(url, username, password, credentialOrigin, hasCredentials, sink, bufferSize);
+    return runGetWolfSsl(url, username, password, credentialOrigin, hasCredentials, scopedHeaders, sink, bufferSize);
   }
 #else
   (void)transport;
 #endif
-  return runGetDefault(url, username, password, credentialOrigin, hasCredentials, sink, bufferSize);
+  return runGetDefault(url, username, password, credentialOrigin, hasCredentials, scopedHeaders, sink, bufferSize);
 }
 }  // namespace
 
@@ -497,7 +515,8 @@ HttpDownloader::DownloadError HttpDownloader::streamUrl(const std::string& url, 
   sink.progress = std::move(progress);
   sink.shouldCancel = std::move(options.shouldCancel);
   const size_t bufferSize = options.bufferSize > 0 ? options.bufferSize : DEFAULT_DOWNLOAD_BUFFER_SIZE;
-  return runGet(url, username, password, options.authorizationOrigin, sink, bufferSize, options.transport);
+  return runGet(url, username, password, options.authorizationOrigin, options.customHeaders, sink, bufferSize,
+                options.transport);
 }
 
 HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& url, const std::string& destPath,
@@ -574,8 +593,8 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
 
   sink.write = [&](const uint8_t* data, size_t len) { return openOutputFile() && file.write(data, len) == len; };
 
-  DownloadError result =
-      runGet(url, username, password, options.authorizationOrigin, sink, bufferSize, options.transport);
+  DownloadError result = runGet(url, username, password, options.authorizationOrigin, options.customHeaders, sink,
+                                bufferSize, options.transport);
   if (sink.rangeIgnored) {
     if (fileOpen) {
       file.close();
@@ -587,7 +606,8 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     sink.downloaded = 0;
     sink.total = 0;
     sink.write = [&](const uint8_t* data, size_t len) { return openOutputFile() && file.write(data, len) == len; };
-    result = runGet(url, username, password, options.authorizationOrigin, sink, bufferSize, options.transport);
+    result = runGet(url, username, password, options.authorizationOrigin, options.customHeaders, sink, bufferSize,
+                    options.transport);
   }
 
   if (fileOpen) {

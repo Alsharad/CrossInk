@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- OPDS servers can send custom request headers, one `Name: Value` per line, entered in the web settings page. This lets the catalog reach servers behind Cloudflare Access (`CF-Access-Client-Id` / `CF-Access-Client-Secret` service tokens) or similar gateways. Headers go with every catalog, search and download request to that server, but not to other hosts a request is redirected to. Like passwords, they are obfuscated on the SD card and never sent back to the browser; the device's OPDS server screen shows how many are set.
+
 ## [v1.6.1] - 2026-10-03
 
 ### Added

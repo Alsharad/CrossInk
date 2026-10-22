@@ -565,6 +565,7 @@ let allSettings = [];
         '<span class="setting-name">Password</span>' +
         '<span class="setting-control"><input type="password" id="opds-pass-' + id + '" placeholder="' + (srv.hasPassword ? '(unchanged)' : '') + '"></span>' +
       '</div>' +
+      renderOpdsHeaders(srv, id) +
       '<div class="setting-row">' +
         '<span class="setting-name">Filename</span>' +
         '<span class="setting-control"><select id="opds-filename-' + id + '">' +
@@ -577,6 +578,24 @@ let allSettings = [];
         (isNew ? '' : '<button class="btn-small btn-delete" onclick="deleteOpdsServer(' + idx + ')">Delete</button>') +
       '</div>' +
     '</div>';
+  }
+
+  // Custom request headers (e.g. Cloudflare Access service tokens), one
+  // "Name: Value" per line. Like the password, saved values never come back
+  // from the device: the hint lists the saved header names, an empty box keeps
+  // them, and new text replaces them.
+  function renderOpdsHeaders(srv, id) {
+    const names = srv.headerNames || [];
+    const hint = names.length
+      ? 'Saved: ' + names.join(', ') + '\nLeave empty to keep them, or type new headers to replace them.'
+      : 'CF-Access-Client-Id: <id>.access\nCF-Access-Client-Secret: <secret>';
+    return '<div class="setting-row setting-row-stacked">' +
+        '<span class="setting-name">Custom Headers</span>' +
+        '<span class="setting-control"><textarea id="opds-headers-' + id + '" rows="3" spellcheck="false" autocomplete="off" placeholder="' + escapeHtml(hint) + '"></textarea></span>' +
+        (names.length
+          ? '<label class="opds-headers-clear"><input type="checkbox" id="opds-headers-clear-' + id + '"> Clear saved headers</label>'
+          : '') +
+      '</div>';
   }
 
   function renderOpdsSection() {
@@ -614,7 +633,7 @@ let allSettings = [];
     const addBtn = card.querySelector('.btn-add').parentElement;
     // Prevent multiple unsaved new-server forms at once (idx -1 → id "new")
     if (document.getElementById('opds-new')) return;
-    addBtn.insertAdjacentHTML('beforebegin', renderOpdsServer({name:'',url:'',username:'',hasPassword:false,filenameFormat:'author_title'}, -1));
+    addBtn.insertAdjacentHTML('beforebegin', renderOpdsServer({name:'',url:'',username:'',hasPassword:false,headerNames:[],filenameFormat:'author_title'}, -1));
   }
 
   async function saveOpdsServer(idx) {
@@ -629,6 +648,12 @@ let allSettings = [];
     // omitting it tells the server to keep the existing password.
     const pass = document.getElementById('opds-pass-' + id).value;
     if (pass) data.password = pass;
+    // Same rule for headers: only send them when typed; the device validates
+    // each line and answers with the first bad one.
+    const headers = document.getElementById('opds-headers-' + id).value;
+    if (headers.trim()) data.headers = headers;
+    const clearHeaders = document.getElementById('opds-headers-clear-' + id);
+    if (clearHeaders && clearHeaders.checked) data.clearHeaders = true;
     if (idx >= 0) data.index = idx;
 
     try {

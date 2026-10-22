@@ -4,6 +4,7 @@
 #include <I18n.h>
 #include <Logging.h>
 
+#include <cstdio>
 #include <cstring>
 
 #include "MappedInputManager.h"
@@ -14,13 +15,16 @@
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "network/CustomHttpHeaders.h"
 
 namespace fui = freeink::ui;
 
 namespace {
-// Editable fields: Name, URL, Username, Password, Filename.
+// Fields: Name, URL, Username, Password, Filename, Custom Headers. Headers are
+// shown as a count only; they are entered on the web settings page, since
+// access tokens are too long to type on the device keyboard.
 // Existing servers also show a Delete option (BASE_ITEMS + 1).
-constexpr int BASE_ITEMS = 5;
+constexpr int BASE_ITEMS = 6;
 constexpr fui::ActionId ACTION_ROW = 1;
 }  // namespace
 
@@ -206,7 +210,9 @@ void OpdsSettingsActivity::handleSelection() {
                                     : OpdsFilenameFormat::AUTHOR_TITLE;
     saveServer();
     requestUpdate();
-  } else if (selectedIndex == 5 && !isNewServer) {
+  } else if (selectedIndex == 5) {
+    // Custom headers are read-only here; they are set on the web settings page.
+  } else if (selectedIndex == 6 && !isNewServer) {
     // Delete flow is only available for existing servers.
     if (!OPDS_STORE.removeServer(static_cast<size_t>(serverIndex))) {
       LOG_ERR("OPS", "Failed to remove OPDS server at index %d", serverIndex);
@@ -236,7 +242,10 @@ void OpdsSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
   const StrId fieldNames[] = {StrId::STR_SERVER_NAME, StrId::STR_OPDS_SERVER_URL, StrId::STR_USERNAME,
-                              StrId::STR_PASSWORD, StrId::STR_FILENAME};
+                              StrId::STR_PASSWORD,    StrId::STR_FILENAME,        StrId::STR_CUSTOM_HEADERS};
+  const size_t headerCount = CustomHttpHeaders::count(editServer.headers);
+  char headerCountText[8];
+  snprintf(headerCountText, sizeof(headerCountText), "%zu", headerCount);
   const int menuItems = getMenuItemCount();
   const char* values[BASE_ITEMS] = {
       editServer.name.empty() ? tr(STR_NOT_SET) : editServer.name.c_str(),
@@ -244,6 +253,7 @@ void OpdsSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
       editServer.username.empty() ? tr(STR_NOT_SET) : editServer.username.c_str(),
       editServer.password.empty() ? tr(STR_NOT_SET) : "******",
       editServer.filenameFormat == OpdsFilenameFormat::TITLE_AUTHOR ? tr(STR_TITLE_AUTHOR) : tr(STR_AUTHOR_TITLE),
+      headerCount == 0 ? tr(STR_NOT_SET) : headerCountText,
   };
 
   std::vector<fui::ListItem> items;

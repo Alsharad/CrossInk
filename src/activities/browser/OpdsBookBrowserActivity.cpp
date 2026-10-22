@@ -546,6 +546,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     HttpDownloader::DownloadOptions downloadOptions;
     downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
     downloadOptions.authorizationOrigin = authorizationOrigin;
+    downloadOptions.customHeaders = server.headers;
     const auto result = HttpDownloader::streamUrl(
         url, [&stream](const uint8_t* data, const size_t len) { return stream.write(data, len) == len; }, nullptr,
         server.username, server.password, std::move(downloadOptions));
@@ -741,6 +742,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const std::str
   downloadOptions.bufferSize = OPDS_DOWNLOAD_BUFFER_SIZE;
   downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
   downloadOptions.authorizationOrigin = authorizationOrigin;
+  downloadOptions.customHeaders = server.headers;
   downloadOptions.stageAsPart = true;
   downloadOptions.checkFreeSpace = true;
   downloadOptions.validate = [](const std::string& path) {

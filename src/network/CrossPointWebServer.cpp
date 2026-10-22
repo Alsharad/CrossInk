@@ -22,6 +22,7 @@
 
 #include "AppVersion.h"
 #include "CrossPointSettings.h"
+#include "CustomHttpHeaders.h"
 #include "FontInstaller.h"
 #include "OpdsServerStore.h"
 #include "QuickActions.h"
@@ -1812,7 +1813,7 @@ void CrossPointWebServer::handleGetOpdsServers() const {
   server->send(200, "application/json", "");
   server->sendContent("[");
 
-  char output[512];
+  char output[768];  // 512 plus room for up to 8 header names
   constexpr size_t outputSize = sizeof(output);
   JsonDocument doc;
 
@@ -1825,6 +1826,10 @@ void CrossPointWebServer::handleGetOpdsServers() const {
     doc["filenameFormat"] = opdsFilenameFormatToJson(servers[i].filenameFormat);
     // Never expose passwords over the API — only indicate whether one is set
     doc["hasPassword"] = !servers[i].password.empty();
+    // Header values are usually access tokens, so only their names leave the device.
+    JsonArray headerNames = doc["headerNames"].to<JsonArray>();
+    CustomHttpHeaders::forEach(servers[i].headers,
+                               [&headerNames](const char* name, const char*) { headerNames.add(name); });
 
     const size_t written = serializeJson(doc, output, outputSize);
     if (written >= outputSize) continue;
@@ -1864,6 +1869,16 @@ void CrossPointWebServer::handlePostOpdsServer() {
   std::string password = doc["password"] | std::string("");
   const bool hasFilenameFormatField =
       doc["filenameFormat"].is<const char*>() || doc["filenameFormat"].is<std::string>();
+  // Like the password, headers are write-only: an absent field keeps the saved
+  // headers, "clearHeaders" removes them, and new text replaces them.
+  const bool hasHeadersField = doc["headers"].is<const char*>() || doc["headers"].is<std::string>();
+  const bool clearHeaders = doc["clearHeaders"] | false;
+  std::string headers = doc["headers"] | std::string("");
+  std::string headersError;
+  if (hasHeadersField && !CustomHttpHeaders::validate(headers, headersError)) {
+    server->send(400, "text/plain", headersError.c_str());
+    return;
+  }
 
   if (doc["index"].is<int>()) {
     int idx = doc["index"].as<int>();
@@ -1879,11 +1894,16 @@ void CrossPointWebServer::handlePostOpdsServer() {
     if (existing && !hasFilenameFormatField) {
       opdsServer.filenameFormat = existing->filenameFormat;
     }
+    if (existing && !hasHeadersField && !clearHeaders) {
+      headers = existing->headers;
+    }
     opdsServer.password = password;
+    opdsServer.headers = clearHeaders ? std::string() : headers;
     OPDS_STORE.updateServer(static_cast<size_t>(idx), opdsServer);
     LOG_DBG("WEB", "Updated OPDS server at index %d", idx);
   } else {
     opdsServer.password = password;
+    opdsServer.headers = clearHeaders ? std::string() : headers;
     if (!OPDS_STORE.addServer(opdsServer)) {
       server->send(400, "text/plain", "Cannot add server (limit reached)");
       return;
