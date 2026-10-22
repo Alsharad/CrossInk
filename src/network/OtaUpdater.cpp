@@ -28,7 +28,8 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback, void*, s
 
 namespace {
 #ifndef CROSSINK_OTA_RELEASE_URL
-#define CROSSINK_OTA_RELEASE_URL "https://api.github.com/repos/uxjulia/CrossInk/releases/latest"
+// This fork updates from its own releases; upstream builds lack its OPDS custom headers.
+#define CROSSINK_OTA_RELEASE_URL "https://api.github.com/repos/Alsharad/CrossInk/releases/latest"
 #endif
 
 constexpr char latestReleaseUrl[] = CROSSINK_OTA_RELEASE_URL;

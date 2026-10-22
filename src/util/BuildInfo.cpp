@@ -13,9 +13,13 @@
 #define CROSSINK_GIT_DIRTY "unknown"
 #endif
 
+// This fork's name, so the device and its API never pass for upstream CrossInk.
+#define CROSSINK_FORK_NAME "Headers"
+#define CROSSINK_FORK_SUFFIX "-headers"
+
 namespace AppVersion {
-const char* version() { return CROSSINK_VERSION; }
-const char* versionLabel() { return "CrossInk " CROSSINK_VERSION; }
+const char* version() { return CROSSINK_VERSION CROSSINK_FORK_SUFFIX; }
+const char* versionLabel() { return "CrossInk " CROSSINK_FORK_NAME " " CROSSINK_VERSION; }
 const char* userAgent() { return "CrossInk-ESP32-" CROSSINK_VERSION; }
 const char* gitSha() { return CROSSINK_GIT_SHA; }
 const char* gitDirtyFlag() { return CROSSINK_GIT_DIRTY; }
