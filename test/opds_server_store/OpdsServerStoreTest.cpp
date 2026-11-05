@@ -163,6 +163,40 @@ TEST(OpdsServerStoreTest, InvalidFoldersAndFailedSavesLeaveServerUnchanged) {
   EXPECT_EQ(store.getCount(), 1u);
 }
 
+TEST(OpdsServerStoreTest, CustomHeadersRoundTripAndLoadFromCrossPointFiles) {
+  Storage.reset();
+  auto& store = OPDS_STORE;
+  store.release();
+  store.loadFromFile();
+  OpdsServer server{"COPS", "https://opds.example.test/feed", "", "", OpdsFilenameFormat::AUTHOR_TITLE, {}, false};
+  server.customHeaders[0] = {"CF-Access-Client-Id", "id.access"};
+  server.customHeaders[1] = {"CF-Access-Client-Secret", "s3cret"};
+  ASSERT_TRUE(store.addServer(server));
+  store.release();
+  ASSERT_TRUE(store.loadFromFile());
+  ASSERT_EQ(store.getCount(), 1u);
+  EXPECT_EQ(store.getServer(0)->customHeaders[0].name, "CF-Access-Client-Id");
+  EXPECT_EQ(store.getServer(0)->customHeaders[0].value, "id.access");
+  EXPECT_EQ(store.getServer(0)->customHeaders[1].name, "CF-Access-Client-Secret");
+  EXPECT_EQ(store.getServer(0)->customHeaders[1].value, "s3cret");
+
+  // CrossPoint writes the same file, so a card moved over keeps its headers; a file without
+  // them (older CrossInk) loads with none, and a malformed header is dropped, not sent.
+  Storage.reset();
+  Storage.put(OpdsServerStore::getFilePath(),
+              R"({"servers":[{"name":"cp","url":"https://a.test","headers":[{"name":"X-Token","value_obf":"abc"},)"
+              R"({"name":"","value_obf":""}]},{"name":"old","url":"https://b.test"},)"
+              R"({"name":"bad","url":"https://c.test","headers":[{"name":"Bad Name","value_obf":"v"}]}]})");
+  store.release();
+  ASSERT_TRUE(store.loadFromFile());
+  ASSERT_EQ(store.getCount(), 3u);
+  EXPECT_EQ(store.getServer(0)->customHeaders[0].name, "X-Token");
+  EXPECT_EQ(store.getServer(0)->customHeaders[0].value, "abc");
+  EXPECT_TRUE(store.getServer(0)->customHeaders[1].name.empty());
+  EXPECT_TRUE(store.getServer(1)->customHeaders[0].name.empty());
+  EXPECT_TRUE(store.getServer(2)->customHeaders[0].name.empty());
+}
+
 TEST(OpdsDownloadFolderTest, NormalizesPathsAndRejectsUnsafeOrOverlongValues) {
   std::string result = "unchanged";
   for (const auto& input : {"", " \t ", "/", "///", "Books", " /Books//Calibre/ \t"}) {

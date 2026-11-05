@@ -71,6 +71,15 @@ void replaceFolderEmoji(std::string& title) {
   title.replace(0, prefixLen, "/");
 }
 
+// The server's custom headers for HttpDownloader, which sends them only to the server's own origin.
+std::vector<HttpDownloader::Header> customHeadersFor(const OpdsServer& server) {
+  std::vector<HttpDownloader::Header> headers;
+  for (const auto& header : server.customHeaders) {
+    if (!header.name.empty()) headers.emplace_back(header.name, header.value);
+  }
+  return headers;
+}
+
 }  // namespace
 
 OpdsBookBrowserActivity::OpdsBookBrowserActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -680,6 +689,8 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     downloadOptions.authorizationOrigin = authorizationOrigin;
     downloadOptions.session = &requestSession;
     downloadOptions.finalUrl = &finalFeedUrl;
+    const auto customHeaders = customHeadersFor(server);
+    downloadOptions.headers = &customHeaders;
     result = catalogClient.get(
         url, [&parser](const uint8_t* data, const size_t len) { return parser.write(data, len) == len; },
         server.username, server.password, std::move(downloadOptions), &diagnostics);
@@ -744,6 +755,8 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
       options.authorizationOrigin = authorizationOrigin;
       options.session = &requestSession;
       options.maxBytes = 16 * 1024;
+      const auto customHeaders = customHeadersFor(server);
+      options.headers = &customHeaders;
       std::string finalDescriptionUrl;
       options.finalUrl = &finalDescriptionUrl;
       const auto fetched = catalogClient.get(
@@ -862,6 +875,8 @@ bool OpdsBookBrowserActivity::loadPublication(OpdsEntry& book, const std::string
   options.transport = HttpDownloader::Transport::WOLFSSL;
   const std::string authorizationOrigin = UrlUtils::ensureProtocol(server.url);
   options.authorizationOrigin = authorizationOrigin;
+  const auto customHeaders = customHeadersFor(server);
+  options.headers = &customHeaders;
   size_t received = 0;
   const auto result = catalogClient.get(
       url,
@@ -1073,6 +1088,8 @@ void OpdsBookBrowserActivity::downloadBook(DownloadRequest request, const std::s
   downloadOptions.reserveFullRecord = true;
   downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
   downloadOptions.authorizationOrigin = authorizationOrigin;
+  const auto customHeaders = customHeadersFor(server);
+  downloadOptions.headers = &customHeaders;
   downloadOptions.stageAsPart = true;
   std::string resolvedPath;
   downloadOptions.useServerFilename = server.useServerFilename;

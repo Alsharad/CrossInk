@@ -66,6 +66,12 @@ void OpdsServerStore::toJson(JsonDocument& doc) const {
     obj["filenameFormat"] = opdsFilenameFormatToJson(server.filenameFormat);
     obj["useServerFilename"] = server.useServerFilename;
     obj["downloadFolder"] = server.downloadFolder;
+    JsonArray headers = obj["headers"].to<JsonArray>();
+    for (const auto& header : server.customHeaders) {
+      JsonObject headerObj = headers.add<JsonObject>();
+      headerObj["name"] = header.name;
+      headerObj["value_obf"] = obfuscation::obfuscateToBase64(header.value);
+    }
   }
 }
 
@@ -105,6 +111,15 @@ bool OpdsServerStore::fromJson(JsonVariantConst doc) {
     }
     if (status == obfuscation::DecodeStatus::INVALID && server.password.empty()) {
       LOG_ERR("OPS", "Ignoring unreadable password for OPDS server: %s", server.name.c_str());
+    }
+    size_t headerIndex = 0;
+    for (JsonObjectConst headerObj : obj["headers"].as<JsonArrayConst>()) {
+      if (headerIndex >= OpdsServer::MAX_CUSTOM_HEADERS) break;
+      const std::string name = headerObj["name"] | "";
+      obfuscation::DecodeStatus headerStatus = obfuscation::DecodeStatus::INVALID;
+      const std::string value = obfuscation::deobfuscateFromBase64(headerObj["value_obf"] | "", &headerStatus);
+      if (isValidHttpHeader(name, value)) server.customHeaders[headerIndex] = {name, name.empty() ? "" : value};
+      headerIndex++;
     }
     servers.push_back(std::move(server));
   }

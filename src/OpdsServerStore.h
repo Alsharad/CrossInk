@@ -1,7 +1,9 @@
 #pragma once
 #include <ArduinoJson.h>
+#include <HttpHeader.h>
 #include <PersistableStore.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -24,6 +26,11 @@ struct OpdsServer {
   OpdsFilenameFormat filenameFormat = OpdsFilenameFormat::AUTHOR_TITLE;
   std::string downloadFolder;  // Empty: shared default; '/': SD root
   bool useServerFilename = false;
+  // Sent with every request to the server's own origin, beside the login (for
+  // example a Cloudflare Access service token). Same JSON as CrossPoint's, so
+  // a card moved between the two keeps them. An empty name is an unused slot.
+  static constexpr size_t MAX_CUSTOM_HEADERS = 2;
+  std::array<HttpHeader, MAX_CUSTOM_HEADERS> customHeaders{};
 };
 
 // Missing fields preserve current values; legacy server_filename enables the toggle.

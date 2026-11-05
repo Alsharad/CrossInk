@@ -53,8 +53,9 @@ struct HttpDownloader {
   enum DownloadError { OK, HTTP_ERROR, UNAUTHORIZED, FILE_ERROR };
   enum class Transport { WOLFSSL };
   struct Session { void reset() {} };
+  using Header = std::pair<std::string, std::string>;
   struct DownloadOptions { Transport transport; std::string_view authorizationOrigin; Session* session = nullptr;
-    std::string* finalUrl = nullptr; size_t maxBytes = 0; };
+    std::string* finalUrl = nullptr; size_t maxBytes = 0; const std::vector<Header>* headers = nullptr; };
   static inline std::map<std::string, std::pair<std::string,std::string>> documents;
   static inline std::vector<std::string> urls;
   static inline std::string response, requestedUrl;
@@ -71,6 +72,7 @@ struct HttpDownloader {
     const auto& payload = it == documents.end() ? response : it->second.first;
     if (options.finalUrl) *options.finalUrl = it == documents.end() ? url : it->second.second;
     assert(options.authorizationOrigin == "http://opds.example/recent");
+    assert(options.headers);  // the server's custom headers ride along (none here)
     HttpRequestDiagnostics local;
     if (!diagnostics) diagnostics = &local;
     *diagnostics = {}; diagnostics->status = status; diagnostics->attempted = true; diagnostics->authorizationWithheld = withheld;
@@ -93,6 +95,8 @@ struct CatalogDouble {
     return HttpDownloader::streamUrl(url, body, nullptr, user, password, options, diagnostics);
   }
 };
+template <typename Server>
+std::vector<HttpDownloader::Header> customHeadersFor(const Server&) { return {}; }
 struct OpdsBookBrowserActivity {
   CatalogDouble catalogClient;
   enum class BrowserState { ERROR, BROWSING };
