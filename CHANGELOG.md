@@ -1,3 +1,11 @@
+## [CrossInk GS] - Unreleased
+
+CrossInk GS is CrossInk v2.0.0 with these changes.
+
+### Changed
+
+- Settings, About and the boot screen show "CrossInk GS", and Check for Updates follows CrossInk GS releases.
+
 ## [v2.0.0] - 2026-11-24
 
 ### Added
