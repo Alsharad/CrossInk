@@ -49,7 +49,12 @@ const char* tr(const char* text) { return text; }
 struct HttpDownloader {
   enum DownloadError { OK, HTTP_ERROR, UNAUTHORIZED, FILE_ERROR };
   enum class Transport { WOLFSSL };
-  struct DownloadOptions { Transport transport; std::string_view authorizationOrigin; };
+  using Header = std::pair<std::string, std::string>;
+  struct DownloadOptions {
+    Transport transport;
+    std::string_view authorizationOrigin;
+    const std::vector<Header>* headers = nullptr;
+  };
   static inline std::string response, requestedUrl;
   static inline DownloadError outcome = OK;
   static inline int status = 200;
@@ -60,6 +65,7 @@ struct HttpDownloader {
                                 HttpRequestDiagnostics* diagnostics = nullptr) {
     requestedUrl = url;
     assert(options.authorizationOrigin == "http://opds.example/recent");
+    assert(options.headers);  // the server's custom headers ride along (none here)
     HttpRequestDiagnostics local;
     if (!diagnostics) diagnostics = &local;
     *diagnostics = {status, true, withheld, false};
@@ -75,6 +81,8 @@ struct HttpDownloader {
     return outcome;
   }
 };
+template <typename Server>
+std::vector<HttpDownloader::Header> customHeadersFor(const Server&) { return {}; }
 struct OpdsBookBrowserActivity {
   enum class BrowserState { ERROR, BROWSING };
   static constexpr size_t OPDS_BROWSER_ENTRY_CAPACITY = MAX_OPDS_FEED_ENTRIES + 2;

@@ -1,6 +1,7 @@
 #include "OpdsSettingsActivity.h"
 
 #include <GfxRenderer.h>
+#include <HttpHeader.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -24,7 +25,8 @@ namespace fui = freeink::ui;
 namespace {
 // Editable fields: Name, URL, Username, Password, Filename, Use Server Filename, Download Folder.
 // Existing servers also show a Delete option (BASE_ITEMS + 1).
-constexpr int BASE_ITEMS = 7;
+constexpr int BASE_ITEMS = 9;
+constexpr int FIRST_HEADER_ITEM = 7;  // Custom Header 1 and 2
 constexpr fui::ActionId ACTION_ROW = 1;
 }  // namespace
 
@@ -227,6 +229,30 @@ void OpdsSettingsActivity::handleSelection() {
     requestUpdate();
   } else if (selectedIndex == 6) {
     editDownloadFolder();
+  } else if (selectedIndex == FIRST_HEADER_ITEM || selectedIndex == FIRST_HEADER_ITEM + 1) {
+    // "Name: value"; the stored value is never shown, so editing starts from the name.
+    // An empty line removes the header.
+    const size_t slot = static_cast<size_t>(selectedIndex - FIRST_HEADER_ITEM);
+    const HttpHeader& current = editServer.customHeaders[slot];
+    const std::string prefill = current.name.empty() ? "" : current.name + ": ";
+    auto handler = [this, slot](const ActivityResult& result) {
+      if (result.isCancelled) return;
+      const auto& kb = std::get<KeyboardResult>(result.data);
+      HttpHeader header;
+      if (!kb.text.empty() && !parseHttpHeaderLine(kb.text, header)) {
+        showSaveError = true;
+        requestUpdate();
+        return;
+      }
+      const HttpHeader previous = editServer.customHeaders[slot];
+      editServer.customHeaders[slot] = header;
+      if (!saveServer()) editServer.customHeaders[slot] = previous;
+      requestUpdate();
+    };
+    startActivityForResult(std::make_unique<KeyboardEntryActivity>(
+                               renderer, mappedInput, slot == 0 ? tr(STR_CUSTOM_HEADER_1) : tr(STR_CUSTOM_HEADER_2),
+                               prefill, 255, InputType::Text),
+                           handler);
   } else if (selectedIndex == BASE_ITEMS && !isNewServer) {
     // Delete flow is only available for existing servers.
     if (!OPDS_STORE.removeServer(static_cast<size_t>(serverIndex))) {
@@ -328,7 +354,9 @@ void OpdsSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
                               StrId::STR_PASSWORD,
                               StrId::STR_FILENAME,
                               StrId::STR_USE_SERVER_FILENAME,
-                              StrId::STR_OPDS_DOWNLOAD_FOLDER};
+                              StrId::STR_OPDS_DOWNLOAD_FOLDER,
+                              StrId::STR_CUSTOM_HEADER_1,
+                              StrId::STR_CUSTOM_HEADER_2};
   const int menuItems = getMenuItemCount();
   const char* values[BASE_ITEMS] = {
       editServer.name.empty() ? tr(STR_NOT_SET) : editServer.name.c_str(),
@@ -338,7 +366,15 @@ void OpdsSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
       editServer.filenameFormat == OpdsFilenameFormat::TITLE_AUTHOR ? tr(STR_TITLE_AUTHOR) : tr(STR_AUTHOR_TITLE),
       nullptr,
       downloadFolderLabel.c_str(),
+      nullptr,
+      nullptr,
   };
+  std::string headerLabels[OpdsServer::MAX_CUSTOM_HEADERS];
+  for (size_t h = 0; h < OpdsServer::MAX_CUSTOM_HEADERS; h++) {
+    const HttpHeader& header = editServer.customHeaders[h];
+    headerLabels[h] = header.name.empty() ? tr(STR_NOT_SET) : formatHttpHeaderLine(header, true);
+    values[FIRST_HEADER_ITEM + h] = headerLabels[h].c_str();
+  }
 
   std::vector<fui::ListItem> items;
   items.reserve(menuItems);

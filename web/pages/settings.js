@@ -646,6 +646,28 @@ let allSettings = [];
     } catch (error) { showMessage('Error: ' + error.message, true); }
   }
 
+  // Two optional headers per server (e.g. a Cloudflare Access token). Values are never sent back to
+  // the page; a blank value field keeps the stored one.
+  const OPDS_MAX_CUSTOM_HEADERS = 2;
+
+  function renderOpdsHeaderRows(srv, id) {
+    const headers = srv.headers || [];
+    let html = '';
+    for (let i = 0; i < OPDS_MAX_CUSTOM_HEADERS; i++) {
+      const header = headers[i] || {name: '', hasValue: false};
+      html +=
+        '<div class="setting-row">' +
+          '<label class="setting-name" for="opds-header' + i + '-name-' + id + '">Header ' + (i + 1) + ' Name</label>' +
+          '<span class="setting-control"><input type="text" id="opds-header' + i + '-name-' + id + '" value="' + escapeHtml(header.name || '') + '"></span>' +
+        '</div>' +
+        '<div class="setting-row">' +
+          '<label class="setting-name" for="opds-header' + i + '-value-' + id + '">Header ' + (i + 1) + ' Value</label>' +
+          '<span class="setting-control"><input type="password" id="opds-header' + i + '-value-' + id + '" placeholder="' + (header.hasValue ? '(unchanged)' : '') + '"></span>' +
+        '</div>';
+    }
+    return html;
+  }
+
   function renderOpdsServer(srv, idx) {
     const isNew = idx === -1;
     const id = isNew ? 'new' : idx;
@@ -692,6 +714,7 @@ let allSettings = [];
         '<span class="setting-control"><input type="text" id="opds-folder-' + id + '" maxlength="63" placeholder="/Books/Calibre" value="' + escapeHtml(srv.downloadFolder && srv.downloadFolder !== '/' ? srv.downloadFolder : '') + '" oninput="updateOpdsDestinations()"></span>' +
       '</div>' +
       '<p class="opds-destination" id="opds-destination-' + id + '" aria-live="polite"></p>' +
+      renderOpdsHeaderRows(srv, id) +
       '<div class="opds-actions">' +
         '<button class="btn-small btn-save-server" onclick="saveOpdsServer(' + idx + ')">Save</button>' +
         (isNew ? '' : '<button class="btn-small btn-delete" onclick="deleteOpdsServer(' + idx + ')">Delete</button>') +
@@ -763,6 +786,17 @@ let allSettings = [];
     // omitting it tells the server to keep the existing password.
     const pass = document.getElementById('opds-pass-' + id).value;
     if (pass) data.password = pass;
+    // Same rule per header: omit "value" to keep the stored one. A cleared name also sends an
+    // explicit empty value, so the server removes the header rather than keeping its value.
+    const headers = [];
+    for (let i = 0; i < OPDS_MAX_CUSTOM_HEADERS; i++) {
+      const name = document.getElementById('opds-header' + i + '-name-' + id).value.trim();
+      const value = document.getElementById('opds-header' + i + '-value-' + id).value;
+      const header = {name: name};
+      if (value || !name) header.value = value;
+      headers.push(header);
+    }
+    data.headers = headers;
     if (idx >= 0) data.index = idx;
 
     try {

@@ -2082,6 +2082,15 @@ void CrossPointWebServer::handleGetOpdsServers() const {
     json.append(entry.useServerFilename ? ",\"useServerFilename\":true" : ",\"useServerFilename\":false");
     json.append(",\"downloadFolder\":");
     json.appendJsonString(entry.downloadFolder.c_str());
+    // Header values may hold secrets (an access token): like the password, only whether one is set.
+    json.append(",\"headers\":[");
+    for (size_t h = 0; h < OpdsServer::MAX_CUSTOM_HEADERS; h++) {
+      if (h > 0) json.append(",");
+      json.append("{\"name\":");
+      json.appendJsonString(entry.customHeaders[h].name.c_str());
+      json.append(entry.customHeaders[h].value.empty() ? ",\"hasValue\":false}" : ",\"hasValue\":true}");
+    }
+    json.append("]");
     json.append(entry.password.empty() ? ",\"hasPassword\":false}" : ",\"hasPassword\":true}");
     json.flush();
     yield();
@@ -2121,6 +2130,40 @@ void CrossPointWebServer::handlePostOpdsServer() {
   bool hasPasswordField = doc["password"].is<const char*>() || doc["password"].is<std::string>();
   std::string password = doc["password"] | std::string("");
 
+  // Custom headers, CrossPoint's format: "headers": [{"name": ..., "value": ...}], one entry per
+  // slot. A missing "value" keeps that slot's stored value on update; an empty name clears the slot.
+  const bool hasHeadersField = doc["headers"].is<JsonArrayConst>();
+  std::array<std::string, OpdsServer::MAX_CUSTOM_HEADERS> headerNames;
+  std::array<bool, OpdsServer::MAX_CUSTOM_HEADERS> headerValueProvided{};
+  std::array<std::string, OpdsServer::MAX_CUSTOM_HEADERS> headerValues;
+  if (hasHeadersField) {
+    size_t i = 0;
+    for (JsonObjectConst h : doc["headers"].as<JsonArrayConst>()) {
+      if (i >= OpdsServer::MAX_CUSTOM_HEADERS) break;
+      headerNames[i] = h["name"] | std::string("");
+      headerValueProvided[i] = h["value"].is<const char*>() || h["value"].is<std::string>();
+      headerValues[i] = h["value"] | std::string("");
+      i++;
+    }
+  }
+  const auto setHeaders = [&](const OpdsServer* existing) {
+    for (size_t i = 0; i < OpdsServer::MAX_CUSTOM_HEADERS; i++) {
+      HttpHeader header;
+      if (hasHeadersField) {
+        header.name = headerNames[i];
+        if (!header.name.empty()) {
+          header.value =
+              headerValueProvided[i] ? headerValues[i] : (existing ? existing->customHeaders[i].value : std::string());
+        }
+      } else if (existing) {
+        header = existing->customHeaders[i];
+      }
+      if (!isValidHttpHeader(header.name, header.value)) return false;
+      opdsServer.customHeaders[i] = header;
+    }
+    return true;
+  };
+
   if (doc["index"].is<int>()) {
     int idx = doc["index"].as<int>();
     if (idx < 0 || idx >= static_cast<int>(OPDS_STORE.getCount())) {
@@ -2142,6 +2185,10 @@ void CrossPointWebServer::handlePostOpdsServer() {
     }
     if (existing && !hasDownloadFolder) opdsServer.downloadFolder = existing->downloadFolder;
     opdsServer.password = password;
+    if (!setHeaders(existing)) {
+      server->send(400, "text/plain", "Invalid custom header");
+      return;
+    }
     if (!OPDS_STORE.updateServer(static_cast<size_t>(idx), opdsServer)) {
       server->send(500, "text/plain", "Could not save OPDS server");
       return;
@@ -2153,6 +2200,10 @@ void CrossPointWebServer::handlePostOpdsServer() {
       return;
     }
     opdsServer.password = password;
+    if (!setHeaders(nullptr)) {
+      server->send(400, "text/plain", "Invalid custom header");
+      return;
+    }
     if (!OPDS_STORE.addServer(opdsServer)) {
       server->send(400, "text/plain", "Cannot add server (limit reached)");
       return;
