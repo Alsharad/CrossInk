@@ -5,6 +5,9 @@
 
 enum class PublisherFonts : uint8_t { Off, Accents, All };
 
+// ReaderRenderSpec::genericFonts flag: mapped family fonts win even over a family the book embeds.
+constexpr uint8_t GENERIC_FONTS_PREFERRED = 0x80;
+
 // The resolved text-rendering configuration a reader hands to the layout
 // engine. Section-cache validation keys on every field: a section file built
 // with a different spec is discarded and rebuilt.

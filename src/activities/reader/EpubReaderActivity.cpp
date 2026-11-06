@@ -369,6 +369,7 @@ ReaderRenderSpec readerRenderSpecForProfile(const int fontId, const uint16_t vie
   if (spec.publisherFonts != PublisherFonts::Off) {
     spec.publisherFontSignature = bookFontSystem.signature();
     spec.genericFonts = bookFontSystem.genericFontsMask();
+    if (spec.genericFonts != 0 && SETTINGS.preferFamilyFonts) spec.genericFonts |= GENERIC_FONTS_PREFERRED;
   }
 #endif
   spec.focusReadingEnabled = profile.focusReadingEnabled;

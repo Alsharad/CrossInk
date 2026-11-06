@@ -2620,6 +2620,19 @@ TEST_F(ChapterHtmlSlimParserTest, MappedGenericFamilyReplacesAMissingNamedFont) 
   EXPECT_EQ(parser.currentTextBlock->wordFontFamilies[2], CssParser::hashFontFamily("Georgia"));
 }
 
+TEST_F(ChapterHtmlSlimParserTest, PreferredFamilyFontsWinOverEmbeddedNames) {
+  const uint32_t saira = CssParser::hashFontFamily("Saira");
+  parser.setEmbeddedFamilies({saira});
+  const uint8_t mono = 1u << static_cast<uint8_t>(CssGenericFamily::Monospace);
+  parser.setGenericFonts(mono);
+  EXPECT_EQ(parser.chooseFamily(saira, CssGenericFamily::Monospace), saira);
+  parser.setGenericFonts(mono | GENERIC_FONTS_PREFERRED);
+  EXPECT_EQ(parser.chooseFamily(saira, CssGenericFamily::Monospace), genericFamilyId(CssGenericFamily::Monospace));
+  // An unmapped generic, or a list without one, keeps the book's font.
+  EXPECT_EQ(parser.chooseFamily(saira, CssGenericFamily::Serif), saira);
+  EXPECT_EQ(parser.chooseFamily(saira, CssGenericFamily::None), saira);
+}
+
 TEST_F(ChapterHtmlSlimParserTest, MappedSerifBodyStaysInTheReaderFontUnlessAllText) {
   parser.setEmbeddedFamilies({});
   parser.setGenericFonts(1u << static_cast<uint8_t>(CssGenericFamily::Serif));
