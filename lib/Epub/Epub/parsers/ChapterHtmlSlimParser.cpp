@@ -311,6 +311,8 @@ class BodyFontProbe {
   };
   const CssParser& css;
   const bool useTextFamily;
+  // The chapter being parsed, for the families its book embeds; null when probing outside a parse.
+  const ChapterHtmlSlimParser* parser;
   CssStyle resolvedStyle;
   std::vector<CssAncestorEntry> ancestors;
   std::array<Frame, MAX_DEPTH> frames{};
@@ -340,10 +342,10 @@ class BodyFontProbe {
     if (!inlineStyle.empty()) style.applyOver(CssParser::parseInlineStyle(inlineStyle));
     auto& frame = self.frames[index];
     frame = index == 0 ? Frame{} : self.frames[index - 1];
-    if (style.defined.fontFamily) frame.family = style.fontFamily;
+    if (style.setsFontFamily()) frame.family = self.usableFamily(style.fontFamily);
     if (style.hasTextAlign()) frame.alignment = style.textAlign;
     if (strcmp(name, "html") == 0 || strcmp(name, "body") == 0) {
-      if (style.defined.fontFamily) self.rootFamily = style.fontFamily;
+      if (style.setsFontFamily()) self.rootFamily = self.usableFamily(style.fontFamily);
     }
     if (strcmp(name, "body") == 0) frame.inBody = true;
     frame.ignored = frame.ignored || hidden || style.display == CssDisplay::None ||
@@ -384,13 +386,15 @@ class BodyFontProbe {
     }
   }
 
+  uint32_t usableFamily(const uint32_t family) const { return parser ? parser->usableFamily(family) : family; }
+
   static void XMLCALL entity(void* context, const XML_Char* text, const int length) {
     if (length >= 3 && text[0] == '&' && text[length - 1] == ';') BodyFontProbe::text(context, "x", 1);
   }
 
  public:
-  explicit BodyFontProbe(const CssParser& css, const bool useTextFamily = false)
-      : css(css), useTextFamily(useTextFamily) {
+  BodyFontProbe(const CssParser& css, const ChapterHtmlSlimParser* parser, const bool useTextFamily = false)
+      : css(css), useTextFamily(useTextFamily), parser(parser) {
     ancestors.reserve(MAX_DEPTH);
   }
 
@@ -486,7 +490,7 @@ void ChapterHtmlSlimParser::applyInheritedTextStyle(StyleStackEntry& entry, cons
   entry.visibilityHidden = css.visibilityHidden;
   entry.hasBackgroundBlack = css.hasBackgroundBlack();
   entry.backgroundBlack = css.backgroundBlack;
-  if (css.defined.fontFamily) {
+  if (css.setsFontFamily()) {
     entry.hasFontFamily = true;
     entry.fontFamily = css.fontFamily;
   }
@@ -515,7 +519,7 @@ void ChapterHtmlSlimParser::applyVerticalAlignToEntry(StyleStackEntry& entry, co
 // explicit properties need entries; unstyled children keep the parent values.
 void ChapterHtmlSlimParser::pushBlockFontStyle(const CssStyle& cssStyle) {
   if (!cssStyle.hasFontWeight() && !cssStyle.hasFontStyle() && !cssStyle.hasWhiteSpace() &&
-      !cssStyle.defined.fontFamily && !cssStyle.defined.visibility && !cssStyle.hasBackgroundBlack())
+      !cssStyle.setsFontFamily() && !cssStyle.defined.visibility && !cssStyle.hasBackgroundBlack())
     return;
   if (partWordBufferIndex > 0) {
     flushPartWordBuffer();
@@ -532,6 +536,14 @@ void ChapterHtmlSlimParser::pushBlockFontStyle(const CssStyle& cssStyle) {
   } else {
     LOG_ERR("EHP", "inline style stack overflow (block font)");
   }
+}
+
+bool ChapterHtmlSlimParser::isEmbeddedFamily(const uint32_t family) const {
+  return std::find(embeddedFamilies_.begin(), embeddedFamilies_.end(), family) != embeddedFamilies_.end();
+}
+
+uint32_t ChapterHtmlSlimParser::usableFamily(const uint32_t family) const {
+  return !embeddedFamiliesKnown_ || isEmbeddedFamily(family) ? family : 0;
 }
 
 // Update effective bold/italic/underline based on block style and inline style stack
@@ -566,7 +578,7 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
   effectiveSmallCaps =
       currentCssStyle.hasFontVariantCaps() && currentCssStyle.fontVariantCaps == CssFontVariantCaps::SmallCaps;
 
-  uint32_t family = currentCssStyle.defined.fontFamily ? currentCssStyle.fontFamily : 0;
+  uint32_t family = currentCssStyle.setsFontFamily() ? currentCssStyle.fontFamily : 0;
   effectiveInlineFontSize = 0;
   effectivePreserveWhitespace = currentCssStyle.hasWhiteSpace() && currentCssStyle.preserveWhitespace;
 
@@ -3690,7 +3702,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         cssStyle.hasBackgroundBlack() || cssStyle.hasVerticalAlign() || cssStyle.hasDirection() ||
         cssStyle.hasFontVariantCaps() || cssStyle.hasWhiteSpace() || cssStyle.defined.visibility ||
         cssStyle.hasFontSize() ||
-        (cssStyle.defined.fontFamily && self->publisherFamily(cssStyle.fontFamily) != self->effectiveFontFamily)) {
+        (cssStyle.setsFontFamily() && self->publisherFamily(cssStyle.fontFamily) != self->effectiveFontFamily)) {
       // Flush buffer before style change so preceding text gets current style
       if (self->partWordBufferIndex > 0) {
         self->flushPartWordBuffer();
@@ -3743,7 +3755,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         self->dropCap.lines = lines;
         self->dropCap.firstLetterPending = true;
         self->dropCap.bold = first.hasFontWeight() && first.fontWeight == CssFontWeight::Bold;
-        const uint32_t family = first.defined.fontFamily ? first.fontFamily : self->effectiveFontFamily;
+        const uint32_t family = first.setsFontFamily() ? first.fontFamily : self->effectiveFontFamily;
         self->dropCap.fontFamily =
             self->publisherFonts == PublisherFonts::Off ||
                     (self->publisherFonts == PublisherFonts::Accents && family == self->bodyFontFamily)
@@ -4645,9 +4657,9 @@ void ChapterHtmlSlimParser::releaseInputFile() {
 }
 
 bool ChapterHtmlSlimParser::scanBodyFont(XML_Parser parser, FsFile& file, const CssParser& css, uint32_t& family,
-                                         const bool preferParagraph) {
+                                         const bool preferParagraph, const ChapterHtmlSlimParser* owner) {
   // The bounded ancestor/usage tables exceed the task's small stack budget.
-  auto probe = makeUniqueNoThrow<BodyFontProbe>(css, preferParagraph);
+  auto probe = makeUniqueNoThrow<BodyFontProbe>(css, owner, preferParagraph);
   if (!probe) {
     LOG_ERR("EHP", "OOM: body font probe");
     return false;
@@ -4679,7 +4691,7 @@ bool ChapterHtmlSlimParser::scanBodyFont(XML_Parser parser, FsFile& file, const 
 }
 
 bool ChapterHtmlSlimParser::detectBodyFont() {
-  if (!scanBodyFont(activeParser, parseFile_, *cssParser, bodyFontFamily, false)) return false;
+  if (!scanBodyFont(activeParser, parseFile_, *cssParser, bodyFontFamily, false, this)) return false;
   if (!XML_ParserReset(activeParser, nullptr) || !parseFile_.seek(0)) {
     LOG_ERR("EHP", "Failed to rewind after body font scan");
     return false;
@@ -4787,7 +4799,10 @@ bool ChapterHtmlSlimParser::beginParse() {
     popupFn();
   }
 
-  if (publisherFonts == PublisherFonts::Accents && embeddedStyle && !isLightMode() && cssParser && !detectBodyFont()) {
+  // A book that embeds no fonts has no body font to tell apart.
+  const bool bookHasFonts = !embeddedFamiliesKnown_ || !embeddedFamilies_.empty();
+  if (publisherFonts == PublisherFonts::Accents && embeddedStyle && !isLightMode() && cssParser && bookHasFonts &&
+      !detectBodyFont()) {
     abortParse();
     return false;
   }

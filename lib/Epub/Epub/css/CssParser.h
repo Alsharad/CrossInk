@@ -66,7 +66,7 @@ class CssParser {
 
   // Bump when CSS cache format or rules change; section caches are invalidated when this changes
   static constexpr uint32_t CSS_CACHE_MAGIC = 0x435843FF;  // bytes: 0xFF, "CXC"
-  static constexpr uint8_t CSS_CACHE_VERSION = 25;
+  static constexpr uint8_t CSS_CACHE_VERSION = 26;
 
   // Source text is streamed, never loaded as one allocation. PSRAM readers
   // can admit larger publisher stylesheets; rule-count and internal-heap
@@ -302,7 +302,8 @@ class CssParser {
   [[nodiscard]] bool processRuleBlockWithStyle(std::string_view selectorGroup, const CssStyle& style);
   static bool selectorMatchesElement(std::string_view selector, std::string_view tag, std::string_view classAttr);
   static CssStyle parseDeclarations(std::string_view declBlock);
-  static void parseDeclarationIntoStyle(std::string_view decl, CssStyle& style);
+  static void parseDeclarationIntoStyle(std::string_view decl, CssStyle& style,
+                                        const std::vector<CssFontFace>* faces = nullptr);
 
   // Individual property value parsers
   static CssTextAlign interpretAlignment(std::string_view val);

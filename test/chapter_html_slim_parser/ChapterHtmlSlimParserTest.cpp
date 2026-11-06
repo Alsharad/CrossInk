@@ -2441,10 +2441,34 @@ TEST(PublisherFontCss, FamiliesAreCaseInsensitiveAndGenericNamesKeepReaderFont) 
   EXPECT_TRUE(body.defined.fontFamily);
   EXPECT_EQ(body.fontFamily, CssParser::hashFontFamily("book body"));
   EXPECT_EQ(CssParser::parseInlineStyle("font-family: serif").fontFamily, 0u);
-  EXPECT_FALSE(CssParser::parseInlineStyle("font-family: inherit").defined.fontFamily);
+  // `inherit` is kept so it can override an earlier rule, but it chooses no family itself.
+  const auto inheritStyle = CssParser::parseInlineStyle("font-family: inherit");
+  EXPECT_TRUE(inheritStyle.defined.fontFamily);
+  EXPECT_EQ(inheritStyle.fontFamily, CssStyle::FONT_FAMILY_INHERIT);
+  EXPECT_FALSE(inheritStyle.setsFontFamily());
   auto inherited = body;
   inherited.applyOver(CssParser::parseInlineStyle("font-family: sans-serif"));
   EXPECT_EQ(inherited.fontFamily, 0u);
+}
+
+TEST(PublisherFontCss, FontFamilyListPicksTheFirstEmbeddedName) {
+  std::vector<CssFontFace> faces(1);
+  faces[0].family = CssParser::hashFontFamily("Saira");
+  CssStyle style;
+  CssParser::parseDeclarationIntoStyle("font-family: 'Missing Face', Saira, sans-serif", style, &faces);
+  EXPECT_EQ(style.fontFamily, CssParser::hashFontFamily("Saira"));
+  CssStyle withoutFaces;
+  CssParser::parseDeclarationIntoStyle("font-family: 'Missing Face', Saira, sans-serif", withoutFaces);
+  EXPECT_EQ(withoutFaces.fontFamily, CssParser::hashFontFamily("Missing Face"));
+  EXPECT_EQ(CssParser::parseInlineStyle("font-family: initial").fontFamily, 0u);
+}
+
+TEST(PublisherFontCss, InheritCancelsAnEarlierRulesFamily) {
+  auto style = CssParser::parseInlineStyle("font-family: Saira");
+  style.applyOver(CssParser::parseInlineStyle("font-family: inherit"));
+  EXPECT_FALSE(style.setsFontFamily());
+  style.applyOver(CssParser::parseInlineStyle("font-family: Saira"));
+  EXPECT_TRUE(style.setsFontFamily());
 }
 
 TEST(PublisherFontCss, FindsSupportedSourceAndBoundsManifest) {
@@ -2539,6 +2563,26 @@ TEST_F(ChapterHtmlSlimParserTest, AccentsProbeDoesNotTreatInlineAccentsAsBody) {
   EXPECT_EQ(parser.bodyFontFamily, CssParser::hashFontFamily("Body"));
 }
 
+TEST_F(ChapterHtmlSlimParserTest, BodyFontThatIsNotEmbeddedIsNotTheBodyFont) {
+  // The book embeds only Accent: its Body paragraphs are in the reader font, so Accent spans stay accents.
+  parser.setEmbeddedFamilies({CssParser::hashFontFamily("Accent")});
+  cssParser.rulesBySelector_["p"] = CssParser::parseInlineStyle("font-family: Body");
+  parser.parseFile_.setContents(
+      "<html><body><p>Long ordinary body text in a font the book does not embed.</p></body></html>");
+  parser.activeParser = XML_ParserCreate(nullptr);
+  ASSERT_TRUE(parser.detectBodyFont());
+  EXPECT_EQ(parser.bodyFontFamily, 0u);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, EmbeddedFamiliesDecideWhichNamesBodyDetectionWeighs) {
+  const uint32_t body = CssParser::hashFontFamily("Body");
+  EXPECT_EQ(parser.usableFamily(body), body);  // no @font-face list: every name counts, as before
+  parser.setEmbeddedFamilies({});
+  EXPECT_EQ(parser.usableFamily(body), 0u);
+  parser.setEmbeddedFamilies({body});
+  EXPECT_EQ(parser.usableFamily(body), body);
+}
+
 TEST_F(ChapterHtmlSlimParserTest, BodyFontProbeSkipsInvisibleTitlesAndRubyFallback) {
   const std::string hidden(512, 'x');
   parser.parseFile_.setContents(
@@ -2563,7 +2607,7 @@ TEST(PublisherFonts, ImportantFamilyUsesTheSameIdentity) {
   const auto style = CssParser::parseInlineStyle("font-family: 'Publisher Body' !important");
   EXPECT_TRUE(style.defined.fontFamily);
   EXPECT_EQ(style.fontFamily, CssParser::hashFontFamily("Publisher Body"));
-  EXPECT_FALSE(CssParser::parseInlineStyle("font-family: inherit !important").defined.fontFamily);
+  EXPECT_FALSE(CssParser::parseInlineStyle("font-family: inherit !important").setsFontFamily());
 }
 
 TEST_F(ChapterHtmlSlimParserTest, DisabledFamilySpanPreservesFocusWordBoundary) {

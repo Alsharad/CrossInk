@@ -1181,6 +1181,16 @@ and at their exact dimensions; mismatches fall back to the source EPUB image.
 
 ## `section.bin`
 
+### Version 119 (CrossInk GS)
+
+Complete caches use `119` and suspended partials `0xE8`; CSS rules advance to `26`.
+The binary layout is unchanged; both rebuild automatically because CSS
+`font-family` lists now choose the first family the book embeds (not only the
+first name), `inherit` / `unset` are cached as `0xFFFFFFFF` so they override an
+earlier rule's family, and Ignore Body Font weighs only families the book embeds
+(a book without `@font-face` skips body-font detection). Family hashes
+`0xFFFFFFF0` and up are reserved.
+
 ### Version 118 (current release)
 
 Complete sections use version 118 and partial sections use `0xE7`. Block-styled spans can affect pagination. In the optional per-word font-size byte, bits 0–5 store the point size, bit 6 marks a black background on the preceding space, and bit 7 hides the glyphs while retaining their layout width.
