@@ -49,6 +49,9 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   SyncServerSupport serverSupport = SyncServerSupport::UNKNOWN;
   std::string serverSupportUrl;  // Base URL serverSupport was learned for.
   bool sendMetadata = true;      // Send document metadata with progress sync
+  // BookOrbit website login: its stats API needs it, the KOReader login cannot read them.
+  std::string bookOrbitUsername;
+  std::string bookOrbitPassword;
   KOReaderSyncBehavior syncBehavior = KOReaderSyncBehavior::SMART;
 
   // Private constructor for singleton
@@ -125,6 +128,21 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   bool getSyncStats() const;
   void setSyncClippings(bool enabled);
   bool getSyncClippings() const;
+
+  // BookOrbit website login, for showing its reading stats on the stats screen.
+  void setBookOrbitLogin(const std::string& user, const std::string& pass);
+  const std::string& getBookOrbitUsername() const {
+    ensureLoaded();
+    return bookOrbitUsername;
+  }
+  const std::string& getBookOrbitPassword() const {
+    ensureLoaded();
+    return bookOrbitPassword;
+  }
+  // BookOrbit's API root ("…/api/v1") when the sync URL is its KOReader endpoint ("…/api/v1/koreader").
+  std::string getBookOrbitApiUrl() const;
+  // Stats come from BookOrbit: its KOReader endpoint plus a website login.
+  bool usesBookOrbitStats() const;
 
   // Server capability for the current base URL. The default server is always
   // CrossPoint Sync; other servers stay UNKNOWN until probed or an upload answers.

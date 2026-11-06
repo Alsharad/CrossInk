@@ -82,6 +82,8 @@ class HomeActivity final : public Activity {
   std::string currentBookChapterTitle;
   BookReadingStats currentBookStats;
   GlobalReadingStats globalStats;
+  // What the theme draws: BookOrbit's totals when cached. globalStats stays this reader's own, for the stats screen.
+  GlobalReadingStats themeGlobalStats;
   GlobalReadingStats allDevicesGlobalStats;
   bool showAllDevicesStats = false;
 

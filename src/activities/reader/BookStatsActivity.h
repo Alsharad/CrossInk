@@ -10,7 +10,8 @@
 #include "GlobalReadingStats.h"
 
 class BookStatsActivity final : public Activity {
-  enum class Page : uint8_t { PerBook, ThisDevice, AllDevices, EditDates };
+  // Display order; the All Devices pages appear when there is data for them.
+  enum class Page : uint8_t { PerBook, BookAllDevices, ThisDevice, AllDevices, EditDates };
 
   std::string bookTitle;
   std::string bookCachePath;
@@ -21,6 +22,14 @@ class BookStatsActivity final : public Activity {
   GlobalReadingStats allDevicesStats;
   DailyReadingStats::Summary dailySummary;
   bool showAllDevicesStats = false;
+  // BookOrbit's totals from every device, cached by the last sync. They replace
+  // the nearby-sync All Devices page: BookOrbit already has this reader's sessions.
+  BookReadingStats bookOrbitBookStats;
+  float bookOrbitProgressPercent = -1.0f;
+  bool hasBookOrbitBookStats = false;
+  GlobalReadingStats bookOrbitStats;
+  DailyReadingStats::Summary bookOrbitDailySummary;
+  bool hasBookOrbitStats = false;
   bool returnToHomeOnExit = false;
   float progressPercent = -1.0f;
   bool hasEstimatedTimeLeft = false;
@@ -40,6 +49,12 @@ class BookStatsActivity final : public Activity {
   bool hasEditableBook() const { return !bookCachePath.empty() && halClock.isAvailable(); }
   bool usesNoRtcSingleScreenLayout() const { return !halClock.isAvailable(); }
   void refreshAllDevicesStats();
+  void loadBookOrbitStats();
+  bool hasPage(Page candidate) const;
+  // Sync Reading Stats sits on the overall page this reader shows.
+  bool isSyncPage() const { return page == (hasBookOrbitStats ? Page::AllDevices : Page::ThisDevice); }
+  int pageIndicatorIndex() const;
+  int pageIndicatorCount() const;
   void loadDailySummary();
   void saveStats();
   void beginDateEditing();

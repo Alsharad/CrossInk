@@ -53,6 +53,12 @@ constexpr fui::ActionId ACTION_ROW = 1;
 bool serverLacksExtensions() { return KOREADER_STORE.getServerSupport() == SyncServerSupport::UNSUPPORTED; }
 
 bool isExtensionRow(const int row) { return row == ROW_INCLUDE_STATS || row == ROW_INCLUDE_CLIPPINGS; }
+
+// Reading stats also come from BookOrbit, which has no CrossPoint extension API.
+bool rowUnavailable(const int row) {
+  return isExtensionRow(row) && serverLacksExtensions() &&
+         !(row == ROW_INCLUDE_STATS && KOREADER_STORE.usesBookOrbitStats());
+}
 }  // namespace
 
 KOReaderSettingsActivity::KOReaderSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -157,8 +163,8 @@ void KOReaderSettingsActivity::loop() {
 
 void KOReaderSettingsActivity::handleSelection() {
   if (optionPopup.isActive()) return;
-  // Stats and clippings need the CrossPoint extension API.
-  if (isExtensionRow(static_cast<int>(selectedIndex)) && serverLacksExtensions()) return;
+  // Stats and clippings need the CrossPoint extension API (stats: or BookOrbit).
+  if (rowUnavailable(static_cast<int>(selectedIndex))) return;
 
   switch (selectedIndex) {
     case ROW_USERNAME:
@@ -311,7 +317,6 @@ void KOReaderSettingsActivity::fillRow(const uint16_t row, fui::ListItem& item) 
   item.actionValue = static_cast<int16_t>(row);
   rowValue.clear();
   const bool needsCredentials = !KOREADER_STORE.hasCredentials();
-  const bool noExtensions = serverLacksExtensions();
   switch (row) {
     case ROW_USERNAME: {
       const auto& username = KOREADER_STORE.getUsername();
@@ -346,7 +351,7 @@ void KOReaderSettingsActivity::fillRow(const uint16_t row, fui::ListItem& item) 
     case ROW_INCLUDE_STATS:
     case ROW_INCLUDE_CLIPPINGS:
       item.sectionHeading = row == ROW_INCLUDE_STATS ? tr(STR_WHAT_TO_SYNC) : nullptr;
-      if (noExtensions) {
+      if (rowUnavailable(row)) {
         rowValue = tr(STR_REQUIRES_CROSSPOINT_SYNC);
         item.enabled = false;
       } else {

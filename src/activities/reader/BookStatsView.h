@@ -25,18 +25,20 @@ constexpr int dateField(const int index) { return DateFieldBase + index; }
 void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const std::string& bookTitle,
                             const BookReadingStats& stats, float progressPercent, bool hasEstimatedTimeLeft,
                             uint32_t estimatedTimeLeftSeconds, bool showButtonHints, bool showEditButton,
-                            bool showMoreButton);
+                            bool showMoreButton, const char* screenTitle = nullptr, bool showPagesPerMinute = true);
 
 // showSyncAction adds "Sync Reading Stats": Confirm on button devices, a header icon on touch.
+// showPagesPerMinute is off for server stats without page counts (BookOrbit).
 void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const char* screenTitle,
                            const GlobalReadingStats& stats, bool showButtonHints, bool showMoreButton,
-                           const DailyReadingStats::Summary* daily = nullptr, bool showSyncAction = false);
+                           const DailyReadingStats::Summary* daily = nullptr, bool showSyncAction = false,
+                           bool showPagesPerMinute = true);
 
 void renderNoRtcCombinedStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput,
                                   const std::string& bookTitle, const BookReadingStats& bookStats,
                                   float progressPercent, bool hasEstimatedTimeLeft, uint32_t estimatedTimeLeftSeconds,
                                   const GlobalReadingStats& deviceStats, const GlobalReadingStats* allDevicesStats,
-                                  bool showButtonHints, bool showSyncAction = false);
+                                  bool showButtonHints, bool showSyncAction = false, bool allDevicesHavePages = true);
 
 void renderEditBookDatesPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const std::string& bookTitle,
                              const BookReadingStats& stats, int selectedField, bool showButtonHints);

@@ -34,6 +34,8 @@ void KOReaderCredentialStore::toJson(JsonDocument& doc) const {
   }
   doc["matchMethod"] = static_cast<uint8_t>(matchMethod);
   doc["sendMetadata"] = sendMetadata;
+  doc["bookOrbitUsername"] = bookOrbitUsername;
+  doc["bookOrbitPassword_obf"] = obfuscation::obfuscateToBase64(bookOrbitPassword);
   doc["syncStats"] = syncStats;
   doc["syncClippings"] = syncClippings;
   if (serverSupport != SyncServerSupport::UNKNOWN && !serverSupportUrl.empty()) {
@@ -101,6 +103,8 @@ bool KOReaderCredentialStore::fromJson(JsonVariantConst doc) {
     setMatchMethod(DocumentMatchMethod::FILENAME);
   }
   setSendMetadata(doc["sendMetadata"] | usesCrossPointSyncServer());
+  setBookOrbitLogin(doc["bookOrbitUsername"] | "",
+                    obfuscation::deobfuscateFromBase64(doc["bookOrbitPassword_obf"] | ""));
   setSyncStats(doc["syncStats"] | false);
   setSyncClippings(doc["syncClippings"] | false);
   const uint8_t support = doc["serverSupport"] | (uint8_t)0;
@@ -206,7 +210,26 @@ void KOReaderCredentialStore::setServerSupport(const SyncServerSupport support) 
 
 bool KOReaderCredentialStore::getSyncStats() const {
   ensureLoaded();
-  return syncStats && getServerSupport() != SyncServerSupport::UNSUPPORTED;
+  return syncStats && (getServerSupport() != SyncServerSupport::UNSUPPORTED || usesBookOrbitStats());
+}
+
+void KOReaderCredentialStore::setBookOrbitLogin(const std::string& user, const std::string& pass) {
+  ensureLoaded();
+  bookOrbitUsername = user;
+  bookOrbitPassword = pass;
+}
+
+std::string KOReaderCredentialStore::getBookOrbitApiUrl() const {
+  const std::string suffix = "/koreader";
+  std::string base = getBaseUrl();
+  if (base.size() <= suffix.size() || base.compare(base.size() - suffix.size(), suffix.size(), suffix) != 0) return {};
+  base.resize(base.size() - suffix.size());
+  return base;
+}
+
+bool KOReaderCredentialStore::usesBookOrbitStats() const {
+  ensureLoaded();
+  return hasCredentials() && !bookOrbitUsername.empty() && !bookOrbitPassword.empty() && !getBookOrbitApiUrl().empty();
 }
 
 bool KOReaderCredentialStore::getSyncClippings() const {

@@ -40,6 +40,7 @@
 #include "components/themes/lyra/LyraCarouselTheme.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "fontIds.h"
+#include "network/BookOrbitStats.h"
 
 namespace {
 constexpr uint32_t CAROUSEL_CACHE_MAGIC = 0x43434152;  // "CCAR"
@@ -157,7 +158,8 @@ BookReadingStats loadRecentBookStats(const RecentBook& book) {
     return BookReadingStats{};
   }
 
-  return visibleRecentBookStats(book, BookReadingStats::load(getRecentBookCachePath(book)));
+  const std::string cachePath = getRecentBookCachePath(book);
+  return visibleRecentBookStats(book, BookOrbitStats::bookForDisplay(cachePath, BookReadingStats::load(cachePath)));
 }
 
 float loadRecentBookProgress(const RecentBook& book) {
@@ -850,6 +852,7 @@ void HomeActivity::onEnter() {
   }
 
   globalStats = GlobalReadingStats::load();
+  themeGlobalStats = BookOrbitStats::globalForDisplay(globalStats);
   showAllDevicesStats = GlobalReadingStats::hasSyncedStats();
   allDevicesGlobalStats = showAllDevicesStats ? GlobalReadingStats::loadAggregated(globalStats) : globalStats;
   if (isCarouselTheme) {
@@ -1013,6 +1016,7 @@ void HomeActivity::onFrontlightPanelClosed() {
     LOG_ERR("HOME", "Cannot rebuild Home after layout change");
   }
   globalStats = GlobalReadingStats::load();
+  themeGlobalStats = BookOrbitStats::globalForDisplay(globalStats);
   showAllDevicesStats = GlobalReadingStats::hasSyncedStats();
   allDevicesGlobalStats = showAllDevicesStats ? GlobalReadingStats::loadAggregated(globalStats) : globalStats;
   bookStatsCached = false;
@@ -2103,7 +2107,7 @@ void HomeActivity::render(RenderLock&&) {
                             selectorIndex, coverRendered, coverBufferStored, bufferRestored,
                             std::bind(&HomeActivity::storeCoverBuffer, this),
                             (isDashboardTheme() || hasAnyBookStats(currentBookStats)) ? &currentBookStats : nullptr,
-                            currentBookProgressPercent, &globalStats, currentBookChapterTitle.c_str());
+                            currentBookProgressPercent, &themeGlobalStats, currentBookChapterTitle.c_str());
 
     const int homeNavCount = minimalHomeNavCount(!recentBooks.empty());
     if (minimalHomeNavIndex >= homeNavCount) {
@@ -2337,6 +2341,7 @@ void HomeActivity::onReadingStatsOpen() {
       const auto* statsResult = std::get_if<ReadingStatsResult>(&result.data);
       if (statsResult && statsResult->changed) {
         globalStats = GlobalReadingStats::load();
+        themeGlobalStats = BookOrbitStats::globalForDisplay(globalStats);
         showAllDevicesStats = GlobalReadingStats::hasSyncedStats();
         allDevicesGlobalStats = showAllDevicesStats ? GlobalReadingStats::loadAggregated(globalStats) : globalStats;
         bookStatsCached = false;
@@ -2353,6 +2358,7 @@ void HomeActivity::onReadingStatsOpen() {
       const auto* statsResult = std::get_if<ReadingStatsResult>(&result.data);
       if (statsResult && statsResult->changed) {
         globalStats = GlobalReadingStats::load();
+        themeGlobalStats = BookOrbitStats::globalForDisplay(globalStats);
         showAllDevicesStats = GlobalReadingStats::hasSyncedStats();
         allDevicesGlobalStats = showAllDevicesStats ? GlobalReadingStats::loadAggregated(globalStats) : globalStats;
         bookStatsCached = false;

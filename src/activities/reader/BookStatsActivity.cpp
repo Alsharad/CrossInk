@@ -10,6 +10,7 @@
 #include "activities/util/ConfirmationActivity.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
+#include "network/BookOrbitStats.h"
 #include "network/ReadingSyncUpload.h"
 #include "sync/BookSyncFile.h"
 #include "sync/SyncPending.h"
@@ -78,6 +79,44 @@ void BookStatsActivity::refreshAllDevicesStats() {
   if (showAllDevicesStats) {
     allDevicesStats = GlobalReadingStats::loadAggregated(globalStats);
   }
+}
+
+void BookStatsActivity::loadBookOrbitStats() {
+  hasBookOrbitBookStats =
+      !bookCachePath.empty() && BookOrbitStats::loadBook(bookCachePath, bookOrbitBookStats, bookOrbitProgressPercent);
+  hasBookOrbitStats = BookOrbitStats::loadGlobal(bookOrbitStats, bookOrbitDailySummary);
+}
+
+bool BookStatsActivity::hasPage(const Page candidate) const {
+  // With BookOrbit's numbers the reader-only pages go: they already include this reader.
+  switch (candidate) {
+    case Page::PerBook:
+      return !hasBookOrbitBookStats;
+    case Page::ThisDevice:
+      return !hasBookOrbitStats;
+    case Page::BookAllDevices:
+      return hasBookOrbitBookStats;
+    case Page::AllDevices:
+      return showAllDevicesStats || hasBookOrbitStats;
+    case Page::EditDates:
+      return false;
+  }
+  return false;
+}
+
+int BookStatsActivity::pageIndicatorIndex() const {
+  int index = 0;
+  for (auto candidate = Page::PerBook; candidate < page; candidate = static_cast<Page>(static_cast<int>(candidate) + 1))
+    index += hasPage(candidate);
+  return index;
+}
+
+int BookStatsActivity::pageIndicatorCount() const {
+  int count = 0;
+  for (auto candidate = Page::PerBook; candidate < Page::EditDates;
+       candidate = static_cast<Page>(static_cast<int>(candidate) + 1))
+    count += hasPage(candidate);
+  return count;
 }
 
 void BookStatsActivity::loadDailySummary() {
@@ -310,6 +349,8 @@ void BookStatsActivity::onEnter() {
   ignoreInitialPowerRelease = mappedInput.isPressed(MappedInputManager::Button::Power);
   if (bookCachePath.empty()) page = Page::ThisDevice;
   loadDailySummary();
+  loadBookOrbitStats();
+  if (!hasPage(page)) showNextStatsPage();
   previousOrientation = renderer.getOrientation();
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
   requestUpdate();
@@ -331,32 +372,23 @@ void BookStatsActivity::exitStatsActivity() {
 }
 
 bool BookStatsActivity::showNextStatsPage() {
-  if (page == Page::PerBook) {
-    page = Page::ThisDevice;
-    requestUpdate();
-    return true;
+  for (int next = static_cast<int>(page) + 1; next < static_cast<int>(Page::EditDates); ++next) {
+    if (hasPage(static_cast<Page>(next))) {
+      page = static_cast<Page>(next);
+      requestUpdate();
+      return true;
+    }
   }
-
-  if (page == Page::ThisDevice && showAllDevicesStats) {
-    page = Page::AllDevices;
-    requestUpdate();
-    return true;
-  }
-
   return false;
 }
 
 bool BookStatsActivity::showPreviousStatsPage() {
-  if (page == Page::AllDevices) {
-    page = Page::ThisDevice;
-    requestUpdate();
-    return true;
-  }
-
-  if (page == Page::ThisDevice) {
-    page = Page::PerBook;
-    requestUpdate();
-    return true;
+  for (int previous = static_cast<int>(page) - 1; previous >= 0; --previous) {
+    if (hasPage(static_cast<Page>(previous))) {
+      page = static_cast<Page>(previous);
+      requestUpdate();
+      return true;
+    }
   }
 
   return false;
@@ -429,7 +461,7 @@ void BookStatsActivity::loop() {
     return;
   }
   int syncTarget = -1;
-  const bool syncPage = usesNoRtcSingleScreenLayout() || page == Page::ThisDevice;
+  const bool syncPage = usesNoRtcSingleScreenLayout() || isSyncPage();
   if (syncPage && canSyncReadingStats() && mappedInput.wasItemTapped(syncTarget) &&
       syncTarget == BookStatsTouchTarget::SyncAll) {
     startSyncReadingStats();
@@ -520,7 +552,7 @@ void BookStatsActivity::loop() {
       beginDateEditing();
       return;
     }
-    if (page == Page::ThisDevice && canSyncReadingStats()) {
+    if (isSyncPage() && canSyncReadingStats()) {
       startSyncReadingStats();
       return;
     }
@@ -562,7 +594,7 @@ void BookStatsActivity::loop() {
     return;
   }
 
-  if (page == Page::ThisDevice && showAllDevicesStats && downOrRightPressed) {
+  if (downOrRightPressed) {
     showNextStatsPage();
   }
 }
@@ -571,7 +603,10 @@ void BookStatsActivity::render(RenderLock&&) {
   if (usesNoRtcSingleScreenLayout()) {
     renderNoRtcCombinedStatsPage(renderer, &mappedInput, bookTitle, stats, progressPercent, hasEstimatedTimeLeft,
                                  estimatedTimeLeftSeconds, globalStats,
-                                 showAllDevicesStats ? &allDevicesStats : nullptr, true, canSyncReadingStats());
+                                 hasBookOrbitStats     ? &bookOrbitStats
+                                 : showAllDevicesStats ? &allDevicesStats
+                                                       : nullptr,
+                                 true, canSyncReadingStats(), !hasBookOrbitStats);
     renderer.displayBuffer();
     return;
   }
@@ -581,19 +616,28 @@ void BookStatsActivity::render(RenderLock&&) {
       renderPerBookStatsPage(renderer, &mappedInput, bookTitle, stats, progressPercent, hasEstimatedTimeLeft,
                              estimatedTimeLeftSeconds, true, hasEditableBook(), true);
       break;
+    case Page::BookAllDevices:
+      renderPerBookStatsPage(renderer, &mappedInput, bookTitle, bookOrbitBookStats, bookOrbitProgressPercent, false, 0,
+                             true, false, hasPage(Page::AllDevices), tr(STR_STATS_ALL_DEVICES_SCREEN), false);
+      break;
     case Page::ThisDevice:
       renderGlobalStatsPage(renderer, &mappedInput, tr(STR_STATS_THIS_DEVICE_SCREEN), globalStats, true,
-                            showAllDevicesStats, &dailySummary, canSyncReadingStats());
+                            hasPage(Page::AllDevices), &dailySummary, canSyncReadingStats());
       break;
     case Page::AllDevices:
-      renderGlobalStatsPage(renderer, &mappedInput, tr(STR_STATS_ALL_DEVICES_SCREEN), allDevicesStats, true, false);
+      if (hasBookOrbitStats) {
+        renderGlobalStatsPage(renderer, &mappedInput, tr(STR_STATS_ALL_DEVICES_SCREEN), bookOrbitStats, true, false,
+                              &bookOrbitDailySummary, canSyncReadingStats(), false);
+      } else {
+        renderGlobalStatsPage(renderer, &mappedInput, tr(STR_STATS_ALL_DEVICES_SCREEN), allDevicesStats, true, false);
+      }
       break;
     case Page::EditDates:
       renderEditBookDatesPage(renderer, &mappedInput, bookTitle, stats, selectedEditField, true);
       break;
   }
   if (page != Page::EditDates) {
-    drawPageIndicators(renderer, static_cast<int>(page), showAllDevicesStats ? 3 : 2);
+    drawPageIndicators(renderer, pageIndicatorIndex(), pageIndicatorCount());
   }
   renderer.displayBuffer();
 }
