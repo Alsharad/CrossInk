@@ -112,6 +112,8 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
     add(SettingInfo::Enum(StrId::STR_PUBLISHER_FONTS, &CrossPointSettings::publisherFonts,
                           {StrId::STR_OFF, StrId::STR_PUBLISHER_FONTS_ACCENTS, StrId::STR_PUBLISHER_FONTS_ALL},
                           "publisherFonts", StrId::STR_CAT_READER));
+    add(SettingInfo::Toggle(StrId::STR_PREFER_FAMILY_FONTS, &CrossPointSettings::preferFamilyFonts, "preferFamilyFonts",
+                            StrId::STR_CAT_READER));
 #endif
     add(SettingInfo::Toggle(StrId::STR_EMBEDDED_STYLE, &CrossPointSettings::embeddedStyle, "embeddedStyle",
                             StrId::STR_CAT_READER));

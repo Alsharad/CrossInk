@@ -61,7 +61,7 @@ uint32_t BookFontSystem::currentMappingSignature() {
   }
   // A mapping equal to the reader font is skipped, so the reader font is part of the identity.
   for (const char* c = SETTINGS.sdFontFamilyName; *c; ++c) hash = (hash ^ static_cast<unsigned char>(*c)) * 16777619U;
-  return hash;
+  return (hash ^ SETTINGS.preferFamilyFonts) * 16777619U;
 }
 
 void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
@@ -93,6 +93,8 @@ void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
     signature_ = (signature_ ^ 0U) * 16777619U;
   }
   addMappedFamilies();
+  // Prefer My Family Fonts changes which family words use, so it is part of the layout identity.
+  if (genericFontsMask_ != 0 && SETTINGS.preferFamilyFonts) signature_ = (signature_ ^ 0x80U) * 16777619U;
   renderer.setBookFontResolver(
       this,
       [](void* ctx, uint32_t family, uint8_t points) {

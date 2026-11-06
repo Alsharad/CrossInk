@@ -533,6 +533,8 @@ bool ChapterHtmlSlimParser::isEmbeddedFamily(const uint32_t family) const {
 uint32_t ChapterHtmlSlimParser::chooseFamily(const uint32_t named, const CssGenericFamily generic) const {
   const bool mapped =
       generic != CssGenericFamily::None && (genericFontsMask_ & (1u << static_cast<uint8_t>(generic))) != 0;
+  // Prefer My Family Fonts: the mapped font wins even over the book's own.
+  if (mapped && (genericFontsMask_ & GENERIC_FONTS_PREFERRED) != 0) return genericFamilyId(generic);
   // Without the book's @font-face list every named family counts as embedded, as before.
   if (named != 0 && (!embeddedFamiliesKnown_ || isEmbeddedFamily(named))) return named;
   return mapped ? genericFamilyId(generic) : named;

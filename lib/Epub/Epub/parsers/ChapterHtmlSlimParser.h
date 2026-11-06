@@ -109,7 +109,8 @@ class ChapterHtmlSlimParser {
   // Families the book embeds (@font-face); unknown until setEmbeddedFamilies() runs.
   std::vector<uint32_t> embeddedFamilies_;
   bool embeddedFamiliesKnown_ = false;
-  // Generic families mapped to an installed font: bit (1 << CssGenericFamily value).
+  // Generic families mapped to an installed font: bit (1 << CssGenericFamily value), plus
+  // GENERIC_FONTS_PREFERRED.
   uint8_t genericFontsMask_ = 0;
   uint8_t imageRendering;
   std::string contentBase;

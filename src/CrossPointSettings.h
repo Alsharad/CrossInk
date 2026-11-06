@@ -663,6 +663,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   static constexpr const char* GENERIC_FONT_KEYS[GENERIC_FONT_COUNT] = {"serifFont", "sansSerifFont", "monospaceFont",
                                                                         "cursiveFont"};
   char genericFontNames[GENERIC_FONT_COUNT][64] = {};
+  // Prefer My Family Fonts: a mapped generic family's font wins over the book's own font.
+  uint8_t preferFamilyFonts = 0;
   uint8_t pluginsEnabled = 0;
   uint8_t pluginHubPromptHidden = 0;
   // Show hidden files/directories (starting with '.') in the file browser (0 = hidden, 1 = show)
