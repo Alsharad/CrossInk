@@ -2463,6 +2463,18 @@ TEST(PublisherFontCss, FontFamilyListPicksTheFirstEmbeddedName) {
   EXPECT_EQ(CssParser::parseInlineStyle("font-family: initial").fontFamily, 0u);
 }
 
+TEST(PublisherFontCss, FontFamilyKeepsItsGenericFallback) {
+  const auto style = CssParser::parseInlineStyle("font-family: Georgia, 'Times New Roman', serif, sans-serif");
+  EXPECT_EQ(style.fontFamily, CssParser::hashFontFamily("Georgia"));
+  EXPECT_EQ(style.fontGeneric, CssGenericFamily::Serif);
+  EXPECT_EQ(CssParser::parseInlineStyle("font-family: monospace").fontGeneric, CssGenericFamily::Monospace);
+  EXPECT_EQ(CssParser::parseInlineStyle("font-family: fantasy").fontGeneric, CssGenericFamily::None);
+  EXPECT_EQ(CssParser::parseInlineStyle("font-family: inherit").fontGeneric, CssGenericFamily::None);
+  auto inherited = CssParser::parseInlineStyle("font-family: Body, serif");
+  inherited.applyOver(CssParser::parseInlineStyle("font-family: Accent, cursive"));
+  EXPECT_EQ(inherited.fontGeneric, CssGenericFamily::Cursive);
+}
+
 TEST(PublisherFontCss, InheritCancelsAnEarlierRulesFamily) {
   auto style = CssParser::parseInlineStyle("font-family: Saira");
   style.applyOver(CssParser::parseInlineStyle("font-family: inherit"));
@@ -2581,6 +2593,55 @@ TEST_F(ChapterHtmlSlimParserTest, EmbeddedFamiliesDecideWhichNamesBodyDetectionW
   EXPECT_EQ(parser.usableFamily(body), 0u);
   parser.setEmbeddedFamilies({body});
   EXPECT_EQ(parser.usableFamily(body), body);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, MappedGenericFamilyReplacesAMissingNamedFont) {
+  parser.setPublisherFonts(PublisherFonts::All);
+  parser.setEmbeddedFamilies({CssParser::hashFontFamily("Saira")});
+  parser.setGenericFonts(1u << static_cast<uint8_t>(CssGenericFamily::Monospace));
+  const XML_Char* code[] = {"style", "font-family: 'Courier Prime', monospace", nullptr};
+  const XML_Char* embedded[] = {"style", "font-family: Saira, monospace", nullptr};
+  const XML_Char* unmapped[] = {"style", "font-family: Georgia, serif", nullptr};
+  ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
+  ChapterHtmlSlimParser::startElement(&parser, "span", code);
+  ChapterHtmlSlimParser::characterData(&parser, "code ", 5);
+  ChapterHtmlSlimParser::endElement(&parser, "span");
+  ChapterHtmlSlimParser::startElement(&parser, "span", embedded);
+  ChapterHtmlSlimParser::characterData(&parser, "saira ", 6);
+  ChapterHtmlSlimParser::endElement(&parser, "span");
+  ChapterHtmlSlimParser::startElement(&parser, "span", unmapped);
+  ChapterHtmlSlimParser::characterData(&parser, "georgia ", 8);
+  ChapterHtmlSlimParser::endElement(&parser, "span");
+  parser.flushPartWordBuffer();
+  ASSERT_EQ(parser.currentTextBlock->wordFontFamilies.size(), 3u);
+  EXPECT_EQ(parser.currentTextBlock->wordFontFamilies[0], genericFamilyId(CssGenericFamily::Monospace));
+  EXPECT_EQ(parser.currentTextBlock->wordFontFamilies[1], CssParser::hashFontFamily("Saira"));
+  // Unmapped and not embedded: the named family, which the renderer shows in the reader font.
+  EXPECT_EQ(parser.currentTextBlock->wordFontFamilies[2], CssParser::hashFontFamily("Georgia"));
+}
+
+TEST_F(ChapterHtmlSlimParserTest, MappedSerifBodyStaysInTheReaderFontUnlessAllText) {
+  parser.setEmbeddedFamilies({});
+  parser.setGenericFonts(1u << static_cast<uint8_t>(CssGenericFamily::Serif));
+  cssParser.rulesBySelector_["p"] = CssParser::parseInlineStyle("font-family: Georgia, serif");
+  parser.parseFile_.setContents("<html><body><p>Ordinary prose set in the book's serif.</p></body></html>");
+  parser.activeParser = XML_ParserCreate(nullptr);
+  ASSERT_TRUE(parser.detectBodyFont());
+  const uint32_t serif = genericFamilyId(CssGenericFamily::Serif);
+  EXPECT_EQ(parser.bodyFontFamily, serif);
+  parser.inlineStyleCount_ = 1;
+  inlineStyles[0].hasFontFamily = true;
+  inlineStyles[0].fontFamily = CssParser::hashFontFamily("Georgia");
+  inlineStyles[0].fontGeneric = CssGenericFamily::Serif;
+  parser.setPublisherFonts(PublisherFonts::Accents);
+  parser.updateEffectiveInlineStyle();
+  EXPECT_EQ(parser.effectiveFontFamily, 0u);
+  parser.setPublisherFonts(PublisherFonts::All);
+  parser.updateEffectiveInlineStyle();
+  EXPECT_EQ(parser.effectiveFontFamily, serif);
+  parser.setPublisherFonts(PublisherFonts::Off);
+  parser.updateEffectiveInlineStyle();
+  EXPECT_EQ(parser.effectiveFontFamily, 0u);
 }
 
 TEST_F(ChapterHtmlSlimParserTest, BodyFontProbeSkipsInvisibleTitlesAndRubyFallback) {

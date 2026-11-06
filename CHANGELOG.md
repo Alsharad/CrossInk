@@ -5,6 +5,7 @@ CrossInk GS is CrossInk v2.0.0 with these changes.
 ### Added
 
 - Add up to two custom HTTP headers to each OPDS server (for example a Cloudflare Access service token), as "Name: value" on the device or in the web settings; they go with the server's feed, search, description and book requests (CrossPoint #3016).
+- Map the CSS generic families Serif, Sans-serif, Monospace and Cursive to installed fonts in Reader → Font Options or the web settings: book text that falls back to that family uses the chosen font instead of the reader font.
 
 ### Changed
 

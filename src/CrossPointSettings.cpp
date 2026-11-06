@@ -539,6 +539,9 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   if (sdFontFamilyName[0] != '\0') doc["sdFontFamilyName"] = sdFontFamilyName;
   if (dictionarySdFontFamilyName[0] != '\0') doc["dictionaryFont"] = dictionarySdFontFamilyName;
   doc["dictionaryFontSize"] = dictionaryFontPointSize;
+  for (int i = 0; i < GENERIC_FONT_COUNT; ++i) {
+    if (genericFontNames[i][0] != '\0') doc[GENERIC_FONT_KEYS[i]] = genericFontNames[i];
+  }
   JsonArray quickActionSlotsJson = doc["quickActionSlots"].to<JsonArray>();
   for (const uint8_t action : quickActionSlots) {
     quickActionSlotsJson.add(action);
@@ -976,6 +979,11 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   strncpy(dictionarySdFontFamilyName, dictionaryFamily, sizeof(dictionarySdFontFamilyName) - 1);
   dictionarySdFontFamilyName[sizeof(dictionarySdFontFamilyName) - 1] = '\0';
   dictionaryFontPointSize = doc["dictionaryFontSize"] | static_cast<uint8_t>(0);
+  for (int i = 0; i < GENERIC_FONT_COUNT; ++i) {
+    const char* name = doc[GENERIC_FONT_KEYS[i]] | "";
+    strncpy(genericFontNames[i], name, sizeof(genericFontNames[i]) - 1);
+    genericFontNames[i][sizeof(genericFontNames[i]) - 1] = '\0';
+  }
   const JsonArrayConst quickActionSlotsJson = doc["quickActionSlots"].as<JsonArrayConst>();
   if (!quickActionSlotsJson.isNull()) {
     for (size_t i = 0; i < std::size(quickActionSlots); ++i) {

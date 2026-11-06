@@ -666,6 +666,12 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   char dictionarySdFontFamilyName[64] = "";
   // Zero follows the active reader size.
   uint8_t dictionaryFontPointSize = 0;
+  // Installed fonts for CSS generic families in books, in CssGenericFamily order (serif,
+  // sans-serif, monospace, cursive); empty keeps the reader font. Same JSON keys as CrossPoint GS.
+  static constexpr int GENERIC_FONT_COUNT = 4;
+  static constexpr const char* GENERIC_FONT_KEYS[GENERIC_FONT_COUNT] = {"serifFont", "sansSerifFont", "monospaceFont",
+                                                                        "cursiveFont"};
+  char genericFontNames[GENERIC_FONT_COUNT][64] = {};
   uint8_t pluginsEnabled = 0;
   uint8_t pluginHubPromptHidden = 0;
   // Show hidden files/directories (starting with '.') in the file browser (0 = hidden, 1 = show)

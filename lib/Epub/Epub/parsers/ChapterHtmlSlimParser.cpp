@@ -296,7 +296,7 @@ constexpr size_t BODY_FONT_SCAN_BYTES = 64 * 1024;
 
 class BodyFontProbe {
   static constexpr size_t MAX_DEPTH = 16;
-  static constexpr size_t MAX_FAMILIES = 33;  // 32 embedded faces plus the reader font
+  static constexpr size_t MAX_FAMILIES = 37;  // 32 embedded faces, 4 mapped generics, the reader font
   struct Frame {
     uint32_t family = 0;
     uint32_t paragraphFamily = 0;
@@ -342,10 +342,10 @@ class BodyFontProbe {
     if (!inlineStyle.empty()) style.applyOver(CssParser::parseInlineStyle(inlineStyle));
     auto& frame = self.frames[index];
     frame = index == 0 ? Frame{} : self.frames[index - 1];
-    if (style.setsFontFamily()) frame.family = self.usableFamily(style.fontFamily);
+    if (style.setsFontFamily()) frame.family = self.usableFamily(style.fontFamily, style.fontGeneric);
     if (style.hasTextAlign()) frame.alignment = style.textAlign;
     if (strcmp(name, "html") == 0 || strcmp(name, "body") == 0) {
-      if (style.setsFontFamily()) self.rootFamily = self.usableFamily(style.fontFamily);
+      if (style.setsFontFamily()) self.rootFamily = self.usableFamily(style.fontFamily, style.fontGeneric);
     }
     if (strcmp(name, "body") == 0) frame.inBody = true;
     frame.ignored = frame.ignored || hidden || style.display == CssDisplay::None ||
@@ -386,7 +386,9 @@ class BodyFontProbe {
     }
   }
 
-  uint32_t usableFamily(const uint32_t family) const { return parser ? parser->usableFamily(family) : family; }
+  uint32_t usableFamily(const uint32_t family, const CssGenericFamily generic) const {
+    return parser ? parser->usableFamily(family, generic) : family;
+  }
 
   static void XMLCALL entity(void* context, const XML_Char* text, const int length) {
     if (length >= 3 && text[0] == '&' && text[length - 1] == ';') BodyFontProbe::text(context, "x", 1);
@@ -493,6 +495,7 @@ void ChapterHtmlSlimParser::applyInheritedTextStyle(StyleStackEntry& entry, cons
   if (css.setsFontFamily()) {
     entry.hasFontFamily = true;
     entry.fontFamily = css.fontFamily;
+    entry.fontGeneric = css.fontGeneric;
   }
   if (css.hasWhiteSpace()) {
     entry.hasWhiteSpace = true;
@@ -542,8 +545,18 @@ bool ChapterHtmlSlimParser::isEmbeddedFamily(const uint32_t family) const {
   return std::find(embeddedFamilies_.begin(), embeddedFamilies_.end(), family) != embeddedFamilies_.end();
 }
 
-uint32_t ChapterHtmlSlimParser::usableFamily(const uint32_t family) const {
-  return !embeddedFamiliesKnown_ || isEmbeddedFamily(family) ? family : 0;
+uint32_t ChapterHtmlSlimParser::chooseFamily(const uint32_t named, const CssGenericFamily generic) const {
+  const bool mapped =
+      generic != CssGenericFamily::None && (genericFontsMask_ & (1u << static_cast<uint8_t>(generic))) != 0;
+  // Without the book's @font-face list every named family counts as embedded, as before.
+  if (named != 0 && (!embeddedFamiliesKnown_ || isEmbeddedFamily(named))) return named;
+  return mapped ? genericFamilyId(generic) : named;
+}
+
+uint32_t ChapterHtmlSlimParser::usableFamily(const uint32_t family, const CssGenericFamily generic) const {
+  const uint32_t chosen = chooseFamily(family, generic);
+  if (chosen != 0 && chosen == genericFamilyId(generic)) return chosen;
+  return !embeddedFamiliesKnown_ || isEmbeddedFamily(chosen) ? chosen : 0;
 }
 
 // Update effective bold/italic/underline based on block style and inline style stack
@@ -578,14 +591,15 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
   effectiveSmallCaps =
       currentCssStyle.hasFontVariantCaps() && currentCssStyle.fontVariantCaps == CssFontVariantCaps::SmallCaps;
 
-  uint32_t family = currentCssStyle.setsFontFamily() ? currentCssStyle.fontFamily : 0;
+  uint32_t family =
+      currentCssStyle.setsFontFamily() ? chooseFamily(currentCssStyle.fontFamily, currentCssStyle.fontGeneric) : 0;
   effectiveInlineFontSize = 0;
   effectivePreserveWhitespace = currentCssStyle.hasWhiteSpace() && currentCssStyle.preserveWhitespace;
 
   // Apply inline style stack in order
   for (size_t i = 0; i < inlineStyleCount_; ++i) {
     const auto& entry = inlineStyleBuf_[i];
-    if (entry.hasFontFamily) family = entry.fontFamily;
+    if (entry.hasFontFamily) family = chooseFamily(entry.fontFamily, entry.fontGeneric);
     if (entry.hasBold) {
       effectiveBold = entry.bold;
     }
@@ -3702,7 +3716,8 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         cssStyle.hasBackgroundBlack() || cssStyle.hasVerticalAlign() || cssStyle.hasDirection() ||
         cssStyle.hasFontVariantCaps() || cssStyle.hasWhiteSpace() || cssStyle.defined.visibility ||
         cssStyle.hasFontSize() ||
-        (cssStyle.setsFontFamily() && self->publisherFamily(cssStyle.fontFamily) != self->effectiveFontFamily)) {
+        (cssStyle.setsFontFamily() && self->publisherFamily(self->chooseFamily(
+                                          cssStyle.fontFamily, cssStyle.fontGeneric)) != self->effectiveFontFamily)) {
       // Flush buffer before style change so preceding text gets current style
       if (self->partWordBufferIndex > 0) {
         self->flushPartWordBuffer();
@@ -3755,7 +3770,8 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         self->dropCap.lines = lines;
         self->dropCap.firstLetterPending = true;
         self->dropCap.bold = first.hasFontWeight() && first.fontWeight == CssFontWeight::Bold;
-        const uint32_t family = first.setsFontFamily() ? first.fontFamily : self->effectiveFontFamily;
+        const uint32_t family = first.setsFontFamily() ? self->chooseFamily(first.fontFamily, first.fontGeneric)
+                                                       : self->effectiveFontFamily;
         self->dropCap.fontFamily =
             self->publisherFonts == PublisherFonts::Off ||
                     (self->publisherFonts == PublisherFonts::Accents && family == self->bodyFontFamily)
@@ -4799,8 +4815,8 @@ bool ChapterHtmlSlimParser::beginParse() {
     popupFn();
   }
 
-  // A book that embeds no fonts has no body font to tell apart.
-  const bool bookHasFonts = !embeddedFamiliesKnown_ || !embeddedFamilies_.empty();
+  // A book that embeds no fonts, with no generic family mapped, has no body font to tell apart.
+  const bool bookHasFonts = !embeddedFamiliesKnown_ || !embeddedFamilies_.empty() || genericFontsMask_ != 0;
   if (publisherFonts == PublisherFonts::Accents && embeddedStyle && !isLightMode() && cssParser && bookHasFonts &&
       !detectBodyFont()) {
     abortParse();

@@ -24,6 +24,8 @@ class BookFontSystem {
   uint32_t faceSignature(uint32_t mask) const;
   bool restoreFaces(uint32_t mask, uint32_t loaded, uint32_t signature);
   uint32_t signature() const { return signature_; }
+  // CSS generic families whose mapped installed font joined this session (ReaderRenderSpec::genericFonts).
+  uint8_t genericFontsMask() const { return genericFontsMask_; }
 
  private:
   static constexpr size_t MaxFaces = 32;
@@ -32,6 +34,7 @@ class BookFontSystem {
     uint8_t style = 0;
     bool attempted = false;
     bool registered = false;
+    bool fromSd = false;  // a mapped generic family's installed font: href is its SD path
     std::string href;
     std::unique_ptr<HalScalableFont> font;
   };
@@ -42,6 +45,11 @@ class BookFontSystem {
   Epub* book_ = nullptr;
   size_t remainingBytes_ = 4U * 1024U * 1024U;
   uint32_t requestedFaces_ = 0;
+  uint8_t genericFontsMask_ = 0;
+  // Identity of the generic-family mapping this session was opened with.
+  uint32_t mappingSignature_ = 0;
+  static uint32_t currentMappingSignature();
+  void addMappedFamilies();
   void loadFace(size_t index);
   void registerFamily(uint32_t family);
   void loadFamily(uint32_t family);
