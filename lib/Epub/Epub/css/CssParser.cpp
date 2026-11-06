@@ -120,18 +120,46 @@ constexpr std::string_view unquoteCss(std::string_view s) {
   return s;
 }
 
-// Hash of the first family in a font-family list; 0 when it is a generic family or
-// keyword, which leaves the text in the reader font.
-uint32_t firstFontFamily(const std::string_view value) {
-  const size_t comma = value.find(',');
-  const std::string_view name = unquoteCss(comma == std::string_view::npos ? value : value.substr(0, comma));
-  constexpr std::string_view GENERIC[] = {"serif",   "sans-serif", "monospace", "cursive",  "fantasy",
-                                          "inherit", "initial",    "unset",     "system-ui"};
-  if (name.empty()) return 0;
-  for (const std::string_view generic : GENERIC) {
-    if (iequalsAscii(name, generic)) return 0;
+// The family a font-family list chooses: the first name the book embeds (faces are the
+// @font-face rules seen so far; null for inline styles, which then take the first name),
+// else the first name. Generic families are skipped; `inherit`/`unset` give
+// FONT_FAMILY_INHERIT and `initial` gives 0, the reader font. Ported from CrossPoint GS.
+uint32_t fontFamilyFromList(const std::string_view value, const std::vector<CssFontFace>* faces) {
+  constexpr std::string_view GENERIC[] = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"};
+  uint32_t firstNamed = 0;
+  uint32_t embedded = 0;
+  bool keyword = false;
+  uint32_t keywordValue = 0;
+  size_t start = 0;
+  while (start <= value.size() && !keyword && embedded == 0) {
+    const size_t comma = value.find(',', start);
+    const std::string_view name =
+        unquoteCss(value.substr(start, comma == std::string_view::npos ? std::string_view::npos : comma - start));
+    start = comma == std::string_view::npos ? value.size() + 1 : comma + 1;
+    if (name.empty()) continue;
+    if (iequalsAscii(name, "inherit") || iequalsAscii(name, "unset")) {
+      keyword = true;
+      keywordValue = CssStyle::FONT_FAMILY_INHERIT;
+      continue;
+    }
+    if (iequalsAscii(name, "initial")) {
+      keyword = true;
+      continue;
+    }
+    if (std::any_of(std::begin(GENERIC), std::end(GENERIC),
+                    [name](const std::string_view generic) { return iequalsAscii(name, generic); })) {
+      continue;
+    }
+    const uint32_t hash = CssParser::hashFontFamily(name);
+    if (faces &&
+        std::any_of(faces->begin(), faces->end(), [hash](const CssFontFace& face) { return face.family == hash; })) {
+      embedded = hash;
+    } else if (firstNamed == 0) {
+      firstNamed = hash;
+    }
   }
-  return CssParser::hashFontFamily(name);
+  if (keyword) return keywordValue;
+  return embedded != 0 ? embedded : firstNamed;
 }
 
 // FNV-1a per Fowler/Noll/Vo, sized to match size_t on the target. The firmware
@@ -588,7 +616,8 @@ bool parseBorderSuppression(std::string_view name, std::string_view value, CssSt
 
 // Declaration parsing
 
-void CssParser::parseDeclarationIntoStyle(std::string_view decl, CssStyle& style) {
+void CssParser::parseDeclarationIntoStyle(std::string_view decl, CssStyle& style,
+                                          const std::vector<CssFontFace>* faces) {
   const size_t colonPos = decl.find(':');
   if (colonPos == std::string_view::npos || colonPos == 0) return;
 
@@ -630,11 +659,9 @@ void CssParser::parseDeclarationIntoStyle(std::string_view decl, CssStyle& style
     style.textAlign = interpretAlignment(value);
     style.defined.textAlign = 1;
   } else if (iequalsAscii(name, "font-family")) {
-    const auto familyValue = trimCssWhitespace(stripTrailingImportant(value));
-    if (!iequalsAscii(familyValue, "inherit") && !iequalsAscii(familyValue, "unset")) {
-      style.fontFamily = firstFontFamily(familyValue);
-      style.defined.fontFamily = 1;
-    }
+    // `inherit`/`unset` are stored too, so they override an earlier rule's family.
+    style.fontFamily = fontFamilyFromList(trimCssWhitespace(stripTrailingImportant(value)), faces);
+    style.defined.fontFamily = 1;
   } else if (iequalsAscii(name, "font-size")) {
     const auto sizeValue = trimCssWhitespace(stripTrailingImportant(value));
     CssLength size;
@@ -1174,7 +1201,7 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
       --bodyDepth;
       if (bodyDepth == 0) {
         if (!skippingRule && !declBuffer.empty()) {
-          parseDeclarationIntoStyle(declBuffer, currentStyle);
+          parseDeclarationIntoStyle(declBuffer, currentStyle, &fontFaces_);
         }
         if (!skippingRule) {
           stopParsing = !processRuleBlockWithStyle(selector, currentStyle);
@@ -1192,7 +1219,7 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
     if (!skippingRule) {
       if (c == ';') {
         if (!declBuffer.empty()) {
-          parseDeclarationIntoStyle(declBuffer, currentStyle);
+          parseDeclarationIntoStyle(declBuffer, currentStyle, &fontFaces_);
           declBuffer.clear();
         }
       } else {
@@ -2057,7 +2084,9 @@ uint32_t CssParser::hashFontFamily(const std::string_view name) {
     hash ^= static_cast<uint8_t>(asciiToLower(c));
     hash *= 16777619U;
   }
-  return hash == 0 ? 1 : hash;
+  // 0 (the reader font) and 0xFFFFFFF0 and up (CssStyle::FONT_FAMILY_INHERIT and the generic
+  // family ids) are reserved.
+  return hash == 0 || hash >= 0xFFFFFFF0u ? 1 : hash;
 }
 bool CssParser::parseFontFace(const std::string_view declBlock, const std::string_view baseDir) {
   CssFontFace face;

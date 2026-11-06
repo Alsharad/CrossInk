@@ -23,8 +23,8 @@ extern uint32_t testHyphenationIdentity;
 extern std::vector<BookMetadataCache::TocEntry> testTocEntries;
 
 namespace {
-constexpr uint8_t kFullVersion = 84;
-constexpr uint8_t kPartialVersion = 0xC5;
+constexpr uint8_t kFullVersion = 85;
+constexpr uint8_t kPartialVersion = 0xC6;
 constexpr uint8_t kLastReleaseFullVersion = 83;
 constexpr uint8_t kLastReleasePartialVersion = 0xC4;
 constexpr uint8_t kReleaseCandidateFullVersion = 80;

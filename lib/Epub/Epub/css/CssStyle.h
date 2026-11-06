@@ -177,6 +177,9 @@ static_assert(sizeof(CssPropertyFlags) <= sizeof(uint32_t),
 // Only stores properties relevant to e-ink text rendering
 // Length values are stored as CssLength (value + unit) for deferred resolution
 struct CssStyle {
+  // Hash of the CSS font family (CssParser::hashFontFamily); 0 selects the reader font,
+  // FONT_FAMILY_INHERIT records `inherit`/`unset`, which cancels an earlier rule's family.
+  static constexpr uint32_t FONT_FAMILY_INHERIT = 0xFFFFFFFFu;
   uint32_t fontFamily = 0;
   CssTextAlign textAlign = CssTextAlign::Left;
   CssFontStyle fontStyle = CssFontStyle::Normal;
@@ -225,6 +228,9 @@ struct CssStyle {
   }
 
   CssPropertyFlags defined;  // Tracks which properties were explicitly set
+
+  // True when this style chooses a font family itself (not `inherit`/`unset`).
+  [[nodiscard]] bool setsFontFamily() const { return defined.fontFamily && fontFamily != FONT_FAMILY_INHERIT; }
 
   // Apply properties from another style, only overwriting if the other style
   // has that property explicitly defined

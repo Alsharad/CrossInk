@@ -990,6 +990,16 @@ clippings, progress or statistics. The PXC byte layout itself is unchanged.
 
 ## `section.bin`
 
+### Version 85 (CrossInk GS)
+
+Complete caches use `85` and suspended partials `0xC6`; CSS rules advance to `22`.
+The binary layout is unchanged; both rebuild automatically because CSS
+`font-family` lists now choose the first family the book embeds (not only the
+first name), `inherit` / `unset` are cached as `0xFFFFFFFF` so they override an
+earlier rule's family, and Ignore Body Font weighs only families the book embeds
+(a book without `@font-face` skips body-font detection). Family hashes
+`0xFFFFFFF0` and up are reserved.
+
 ### Version 84 (2.0.0)
 
 The release normalizes development versions 84–103 to `84` for complete

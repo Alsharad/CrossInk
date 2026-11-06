@@ -12,6 +12,9 @@
 #include <PrintSerialization.h>
 #include <Serialization.h>
 
+#include <algorithm>
+#include <vector>
+
 #include "Epub/ReferencePageNavigation.h"
 #include "Epub/css/CssParser.h"
 #include "Page.h"
@@ -39,9 +42,11 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 // Publisher decorations/fonts, spacing, hyphenation identity, GIFs, and reference
 // text offsets change both the payload and generated layout. Unicode space
 // advances also change wrapping and scaled text placement.
-constexpr uint8_t SECTION_FILE_VERSION = 84;
+// v85 (CrossInk GS): font-family lists choose the first embedded name, `inherit` cancels an
+// earlier rule's family, and Ignore Body Font weighs only fonts the book embeds.
+constexpr uint8_t SECTION_FILE_VERSION = 85;
 // Suspended builds share the same layout contract and rebuild with full caches.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xC5;
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xC6;
 constexpr uint32_t HEADER_SIZE =
     4 * sizeof(uint32_t) + sizeof(PublisherFonts) + sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) + sizeof(int) +
     sizeof(float) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) + sizeof(bool) +
@@ -116,6 +121,19 @@ bool promoteSectionCache(const std::string& tmpPath, const std::string& filePath
   }
   return false;
 }
+// The book's @font-face families, so Ignore Body Font weighs only fonts the book embeds. Without
+// a CSS cache the parser weighs every named family, as before.
+void setEmbeddedFamilies(ChapterHtmlSlimParser& parser, const ReaderRenderSpec& spec, const std::string& cachePath) {
+  if (spec.publisherFonts == PublisherFonts::Off) return;
+  std::vector<CssFontFace> faces;
+  if (!CssParser::loadFontFaces(cachePath, faces)) return;
+  std::vector<uint32_t> families;
+  for (const CssFontFace& face : faces) {
+    if (std::find(families.begin(), families.end(), face.family) == families.end()) families.push_back(face.family);
+  }
+  parser.setEmbeddedFamilies(std::move(families));
+}
+
 }  // namespace
 
 Section::Section(const std::shared_ptr<Epub>& epub, const int spineIndex, GfxRenderer& renderer,
@@ -712,6 +730,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
     cancelled = true;
   } else {
     visitor.setPublisherFonts(spec.publisherFonts);
+    setEmbeddedFamilies(visitor, spec, epub->getCachePath());
     success = visitor.beginParse();
   }
   while (success && !cancelled) {
@@ -1047,6 +1066,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   build_ = std::move(ctx);
   build_->parser->setPublisherFonts(spec.publisherFonts);
+  setEmbeddedFamilies(*build_->parser, spec, epub->getCachePath());
   build_->parser->setDeferAdvancePrewarm(buildOptions.deferAdvancePrewarm);
   if (!build_->parser->beginParse()) {
     LOG_ERR("SCT", "Failed to begin incremental section parse");

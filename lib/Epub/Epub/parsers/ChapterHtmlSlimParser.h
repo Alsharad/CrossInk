@@ -106,6 +106,9 @@ class ChapterHtmlSlimParser {
   uint32_t effectiveFontFamily = 0;
   uint32_t bodyFontFamily = 0;
   bool detectBodyFont();
+  // Families the book embeds (@font-face); unknown until setEmbeddedFamilies() runs.
+  std::vector<uint32_t> embeddedFamilies_;
+  bool embeddedFamiliesKnown_ = false;
   uint8_t imageRendering;
   std::string contentBase;
   std::string imageBasePath;
@@ -435,6 +438,14 @@ class ChapterHtmlSlimParser {
   uint32_t getReferenceTextLength() const { return referenceTextOffset; }
   bool parseAndBuildPages();
   void setPublisherFonts(PublisherFonts mode) { publisherFonts = mode; }
+  // The book's @font-face families, so Ignore Body Font only weighs fonts the book can show.
+  void setEmbeddedFamilies(std::vector<uint32_t> families) {
+    embeddedFamilies_ = std::move(families);
+    embeddedFamiliesKnown_ = true;
+  }
+  bool isEmbeddedFamily(uint32_t family) const;
+  // A family as body-font detection weighs it: 0 (the reader font) unless the book embeds it.
+  uint32_t usableFamily(uint32_t family) const;
   void setDeferAdvancePrewarm(bool defer) { deferAdvancePrewarm_ = defer; }
   bool prewarmSectionAdvanceStep();
   bool beginParse();
