@@ -31,6 +31,9 @@ struct ReaderRenderSpec {
   int8_t characterSpacing = 0;
   PublisherFonts publisherFonts = PublisherFonts::Off;
   uint32_t publisherFontSignature = 0;
+  // CSS generic families mapped to installed fonts, bit (1 << CssGenericFamily value); only
+  // with publisher fonts on. The fonts themselves are in publisherFontSignature.
+  uint8_t genericFonts = 0;
   EpubRenderMode renderMode = EpubRenderMode::CrossInkDefault;
 };
 
@@ -58,6 +61,7 @@ inline uint32_t readerRenderSpecSignature(const ReaderRenderSpec& spec) {
   if (spec.publisherFonts != PublisherFonts::Off) {
     mix(static_cast<uint8_t>(spec.publisherFonts));
     mix(spec.publisherFontSignature);
+    mix(spec.genericFonts);
   }
   return signature == 0 ? 1 : signature;
 }

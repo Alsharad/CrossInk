@@ -72,8 +72,9 @@ constexpr size_t MAX_SELECTOR_LENGTH = 256;
 constexpr size_t CSS_LENGTH_FIELD_COUNT = 12;
 constexpr size_t CSS_LENGTH_BYTES = sizeof(float) + sizeof(uint8_t);
 constexpr size_t CSS_FIXED_STYLE_BYTES = 5 * sizeof(uint8_t) + (CSS_LENGTH_FIELD_COUNT * CSS_LENGTH_BYTES) +
-                                         4 * sizeof(uint8_t) + 19 * sizeof(uint8_t) + 2 * sizeof(uint32_t);
-static_assert(CSS_FIXED_STYLE_BYTES == 96,
+                                         4 * sizeof(uint8_t) + 19 * sizeof(uint8_t) + 2 * sizeof(uint32_t) +
+                                         sizeof(uint8_t);  // CssGenericFamily after fontFamily
+static_assert(CSS_FIXED_STYLE_BYTES == 97,
               "CssStyle cache payload changed; update read/writeCssStylePayload and bump CSS_CACHE_VERSION");
 
 // Check if character is CSS whitespace
@@ -122,16 +123,26 @@ constexpr std::string_view unquoteCss(std::string_view s) {
 
 // The family a font-family list chooses: the first name the book embeds (faces are the
 // @font-face rules seen so far; null for inline styles, which then take the first name),
-// else the first name. Generic families are skipped; `inherit`/`unset` give
-// FONT_FAMILY_INHERIT and `initial` gives 0, the reader font. Ported from CrossPoint GS.
-uint32_t fontFamilyFromList(const std::string_view value, const std::vector<CssFontFace>* faces) {
-  constexpr std::string_view GENERIC[] = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"};
+// else the first name; plus the list's first generic family (`generic`). `inherit`/`unset`
+// give FONT_FAMILY_INHERIT and `initial` gives 0, the reader font. Ported from CrossPoint GS.
+uint32_t fontFamilyFromList(const std::string_view value, const std::vector<CssFontFace>* faces,
+                            CssGenericFamily& generic) {
+  struct Generic {
+    std::string_view name;
+    CssGenericFamily family;
+  };
+  constexpr Generic GENERIC[] = {
+      {"serif", CssGenericFamily::Serif},         {"sans-serif", CssGenericFamily::SansSerif},
+      {"monospace", CssGenericFamily::Monospace}, {"cursive", CssGenericFamily::Cursive},
+      {"fantasy", CssGenericFamily::None},        {"system-ui", CssGenericFamily::None}};
+  generic = CssGenericFamily::None;
+  bool genericSeen = false;
   uint32_t firstNamed = 0;
   uint32_t embedded = 0;
   bool keyword = false;
   uint32_t keywordValue = 0;
   size_t start = 0;
-  while (start <= value.size() && !keyword && embedded == 0) {
+  while (start <= value.size() && !keyword) {
     const size_t comma = value.find(',', start);
     const std::string_view name =
         unquoteCss(value.substr(start, comma == std::string_view::npos ? std::string_view::npos : comma - start));
@@ -146,10 +157,14 @@ uint32_t fontFamilyFromList(const std::string_view value, const std::vector<CssF
       keyword = true;
       continue;
     }
-    if (std::any_of(std::begin(GENERIC), std::end(GENERIC),
-                    [name](const std::string_view generic) { return iequalsAscii(name, generic); })) {
+    const auto match = std::find_if(std::begin(GENERIC), std::end(GENERIC),
+                                    [name](const Generic& candidate) { return iequalsAscii(name, candidate.name); });
+    if (match != std::end(GENERIC)) {
+      if (!genericSeen) generic = match->family;
+      genericSeen = true;
       continue;
     }
+    if (embedded != 0) continue;
     const uint32_t hash = CssParser::hashFontFamily(name);
     if (faces &&
         std::any_of(faces->begin(), faces->end(), [hash](const CssFontFace& face) { return face.family == hash; })) {
@@ -158,7 +173,10 @@ uint32_t fontFamilyFromList(const std::string_view value, const std::vector<CssF
       firstNamed = hash;
     }
   }
-  if (keyword) return keywordValue;
+  if (keyword) {
+    generic = CssGenericFamily::None;
+    return keywordValue;
+  }
   return embedded != 0 ? embedded : firstNamed;
 }
 
@@ -660,7 +678,7 @@ void CssParser::parseDeclarationIntoStyle(std::string_view decl, CssStyle& style
     style.defined.textAlign = 1;
   } else if (iequalsAscii(name, "font-family")) {
     // `inherit`/`unset` are stored too, so they override an earlier rule's family.
-    style.fontFamily = fontFamilyFromList(trimCssWhitespace(stripTrailingImportant(value)), faces);
+    style.fontFamily = fontFamilyFromList(trimCssWhitespace(stripTrailingImportant(value)), faces, style.fontGeneric);
     style.defined.fontFamily = 1;
   } else if (iequalsAscii(name, "font-size")) {
     const auto sizeValue = trimCssWhitespace(stripTrailingImportant(value));
@@ -1454,7 +1472,9 @@ bool CssParser::writeCssStylePayload(FsFile& file, const CssStyle& style) {
   if (style.defined.floatLeft) definedBits |= 1u << 27;
   if (style.defined.initialLetter) definedBits |= 1u << 28;
   if (style.defined.fontFamily) definedBits |= 1u << 29;
-  return writeBytes(&definedBits, sizeof(definedBits)) && writeBytes(&style.fontFamily, sizeof(style.fontFamily));
+  const auto generic = static_cast<uint8_t>(style.fontGeneric);
+  return writeBytes(&definedBits, sizeof(definedBits)) && writeBytes(&style.fontFamily, sizeof(style.fontFamily)) &&
+         writeBytes(&generic, sizeof(generic));
 }
 
 bool CssParser::readCssStylePayload(FsFile& file, CssStyle& style) {
@@ -1559,6 +1579,9 @@ bool CssParser::readCssStylePayload(FsFile& file, CssStyle& style) {
   style.defined.initialLetter = (definedBits & 1u << 28) != 0;
   style.defined.fontFamily = (definedBits & 1u << 29) != 0;
   if (file.read(&style.fontFamily, sizeof(style.fontFamily)) != sizeof(style.fontFamily)) return false;
+  uint8_t generic = 0;
+  if (file.read(&generic, sizeof(generic)) != sizeof(generic) || generic >= CSS_GENERIC_FAMILY_COUNT) return false;
+  style.fontGeneric = static_cast<CssGenericFamily>(generic);
   if (style.hasFontSize() && (!std::isfinite(style.fontSize.value) || style.fontSize.value <= 0 ||
                               static_cast<uint8_t>(style.fontSize.unit) > static_cast<uint8_t>(CssUnit::Percent)))
     return false;

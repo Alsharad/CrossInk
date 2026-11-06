@@ -2,10 +2,18 @@
 
 #if CROSSINK_SCALABLE_FONTS
 #include <Epub.h>
+#include <Epub/css/CssStyle.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <Logging.h>
 #include <Memory.h>
+
+#include <algorithm>
+#include <cstring>
+#include <iterator>
+
+#include "CrossPointSettings.h"
+#include "SdCardFontSystem.h"
 
 BookFontSystem bookFontSystem;
 
@@ -27,6 +35,8 @@ void BookFontSystem::close() {
   faceCount_ = 0;
   signature_ = 0;
   requestedFaces_ = 0;
+  genericFontsMask_ = 0;
+  mappingSignature_ = 0;
   remainingBytes_ = 4U * 1024U * 1024U;
   renderer_ = nullptr;
   book_ = nullptr;
@@ -37,15 +47,31 @@ void BookFontSystem::ensure(Epub& epub, GfxRenderer& renderer, const bool enable
     close();
     return;
   }
-  if (book_ == &epub) return;
+  // Reopen when the generic-family mapping changed with the book open (face slots are positional).
+  if (book_ == &epub && mappingSignature_ == currentMappingSignature()) return;
   open(epub, renderer);
   book_ = &epub;
+}
+
+uint32_t BookFontSystem::currentMappingSignature() {
+  uint32_t hash = 2166136261U;
+  for (const auto& name : SETTINGS.genericFontNames) {
+    for (const char* c = name; *c; ++c) hash = (hash ^ static_cast<unsigned char>(*c)) * 16777619U;
+    hash = (hash ^ 0U) * 16777619U;
+  }
+  // A mapping equal to the reader font is skipped, so the reader font is part of the identity.
+  for (const char* c = SETTINGS.sdFontFamilyName; *c; ++c) hash = (hash ^ static_cast<unsigned char>(*c)) * 16777619U;
+  return hash;
 }
 
 void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
   close();
   std::vector<CssFontFace> faces;
-  if (!CssParser::loadFontFaces(epub.getCachePath(), faces)) return;
+  const bool bookFaces = CssParser::loadFontFaces(epub.getCachePath(), faces);
+  mappingSignature_ = currentMappingSignature();
+  const bool anyMapped = std::any_of(std::begin(SETTINGS.genericFontNames), std::end(SETTINGS.genericFontNames),
+                                     [](const char* name) { return name[0] != '\0'; });
+  if (!bookFaces && !anyMapped) return;
   renderer_ = &renderer;
   book_ = &epub;
   // Invalidate layouts that fell back before Adobe font obfuscation support.
@@ -66,6 +92,7 @@ void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
     for (const unsigned char c : face.href) signature_ = (signature_ ^ c) * 16777619U;
     signature_ = (signature_ ^ 0U) * 16777619U;
   }
+  addMappedFamilies();
   renderer.setBookFontResolver(
       this,
       [](void* ctx, uint32_t family, uint8_t points) {
@@ -79,11 +106,67 @@ void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
       });
 }
 
+// The installed fonts mapped to CSS generic families (Reader > Font Options) join after the book's
+// faces, in the face slots the book leaves free, under genericFamilyId(). Ported from CrossPoint GS.
+void BookFontSystem::addMappedFamilies() {
+  static constexpr CssGenericFamily GENERIC[] = {CssGenericFamily::Serif, CssGenericFamily::SansSerif,
+                                                 CssGenericFamily::Monospace, CssGenericFamily::Cursive};
+  bool registryReady = false;
+  for (size_t g = 0; g < std::size(GENERIC); ++g) {
+    const char* name = SETTINGS.genericFontNames[g];
+    // The reader font is already loaded: mapping a family to it changes nothing.
+    if (name[0] == '\0' || strcmp(name, SETTINGS.sdFontFamilyName) == 0) continue;
+    if (!registryReady) {
+      sdFontSystem.ensureRegistry();
+      registryReady = true;
+    }
+    const SdCardFontFamilyInfo* family = sdFontSystem.registry().findFamily(name);
+    if (!family || !family->isScalable() || !family->ensureDetails()) {
+      LOG_ERR("BKF", "Mapped family font unavailable: %s", name);
+      continue;
+    }
+    const uint32_t id = genericFamilyId(GENERIC[g]);
+    bool added = false;
+    for (uint8_t style = 0; style < 4; ++style) {
+      const SdCardFontFileInfo* file = family->findFile(0, style);
+      if (!file) continue;
+      if (faceCount_ == MaxFaces) {
+        LOG_ERR("BKF", "No face slot left for mapped family font: %s", name);
+        break;
+      }
+      auto& face = faces_[faceCount_++];
+      face.family = id;
+      face.style = style;
+      face.fromSd = true;
+      face.href = file->path;
+      for (const uint32_t value : {face.family, static_cast<uint32_t>(style)})
+        signature_ = (signature_ ^ value) * 16777619U;
+      for (const unsigned char c : face.href) signature_ = (signature_ ^ c) * 16777619U;
+      signature_ = (signature_ ^ 0U) * 16777619U;
+      added = true;
+    }
+    if (added) genericFontsMask_ |= static_cast<uint8_t>(1U << static_cast<uint8_t>(GENERIC[g]));
+  }
+}
+
 void BookFontSystem::loadFace(const size_t index) {
   auto& face = faces_[index];
   requestedFaces_ |= 1U << index;
   if (face.attempted) return;
   face.attempted = true;
+  if (face.fromSd) {
+    // Installed fonts open in place, like SdCardFontManager's; nothing is extracted.
+    size_t size = 0;
+    auto font = makeUniqueNoThrow<HalScalableFont>();
+    if (!HalScalableFont::fileSize(face.href.c_str(), size) || size > remainingBytes_ ||
+        !HalScalableFont::prepareFamily(size, 1) || !font || !font->openFile(face.href.c_str(), remainingBytes_)) {
+      LOG_ERR("BKF", "Cannot load mapped family font: %s", face.href.c_str());
+      return;
+    }
+    remainingBytes_ -= std::min(remainingBytes_, font->fileBytes());
+    face.font = std::move(font);
+    return;
+  }
   size_t size = 0;
   if (!book_->getItemSize(face.href, &size) || size == 0 || size > HalScalableFont::MaxFileBytes ||
       size > remainingBytes_ || !HalScalableFont::prepareFamily(size, 1)) {

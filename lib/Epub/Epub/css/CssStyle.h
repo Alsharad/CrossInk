@@ -57,6 +57,16 @@ enum class CssFontWeight : uint8_t { Normal = 0, Bold = 1 };
 // Font variant caps options matching the small subset CrossInk renders.
 enum class CssFontVariantCaps : uint8_t { Normal = 0, SmallCaps = 1 };
 
+// The generic family a font-family list falls back to. Serif..Cursive can be mapped to an
+// installed font (Reader > Font Options); fantasy and system-ui stay in the reader font.
+enum class CssGenericFamily : uint8_t { None = 0, Serif = 1, SansSerif = 2, Monospace = 3, Cursive = 4 };
+constexpr uint8_t CSS_GENERIC_FAMILY_COUNT = 5;
+// Family id under which a mapped generic family's installed font is laid out. The range sits
+// in the hashes CssParser::hashFontFamily reserves.
+constexpr uint32_t genericFamilyId(const CssGenericFamily generic) {
+  return generic == CssGenericFamily::None ? 0 : 0xFFFFFFF0u + static_cast<uint32_t>(generic);
+}
+
 // Text decoration options. Values are bit flags so CSS can combine multiple line decorations.
 enum class CssTextDecoration : uint8_t { None = 0, Underline = 1, LineThrough = 2 };
 
@@ -181,6 +191,8 @@ struct CssStyle {
   // FONT_FAMILY_INHERIT records `inherit`/`unset`, which cancels an earlier rule's family.
   static constexpr uint32_t FONT_FAMILY_INHERIT = 0xFFFFFFFFu;
   uint32_t fontFamily = 0;
+  // The list's first generic family, kept beside fontFamily (set and inherited with it).
+  CssGenericFamily fontGeneric = CssGenericFamily::None;
   CssTextAlign textAlign = CssTextAlign::Left;
   CssFontStyle fontStyle = CssFontStyle::Normal;
   CssFontWeight fontWeight = CssFontWeight::Normal;
@@ -237,6 +249,7 @@ struct CssStyle {
   void applyOver(const CssStyle& base) {
     if (base.defined.fontFamily) {
       fontFamily = base.fontFamily;
+      fontGeneric = base.fontGeneric;
       defined.fontFamily = 1;
     }
     if (base.defined.shaded) {

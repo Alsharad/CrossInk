@@ -109,6 +109,8 @@ class ChapterHtmlSlimParser {
   // Families the book embeds (@font-face); unknown until setEmbeddedFamilies() runs.
   std::vector<uint32_t> embeddedFamilies_;
   bool embeddedFamiliesKnown_ = false;
+  // Generic families mapped to an installed font: bit (1 << CssGenericFamily value).
+  uint8_t genericFontsMask_ = 0;
   uint8_t imageRendering;
   std::string contentBase;
   std::string imageBasePath;
@@ -163,6 +165,7 @@ class ChapterHtmlSlimParser {
     uint8_t fontSize = 0;
     bool hasFontFamily = false;
     uint32_t fontFamily = 0;
+    CssGenericFamily fontGeneric = CssGenericFamily::None;
   };
   // Arena-backed style stacks. Initialized in parseAndBuildPages(); pointers are
   // null before and after each parse. StyleStackEntry and BlockStyle are trivially
@@ -444,8 +447,14 @@ class ChapterHtmlSlimParser {
     embeddedFamiliesKnown_ = true;
   }
   bool isEmbeddedFamily(uint32_t family) const;
-  // A family as body-font detection weighs it: 0 (the reader font) unless the book embeds it.
-  uint32_t usableFamily(uint32_t family) const;
+  // Generic families mapped to installed fonts (ReaderRenderSpec::genericFonts).
+  void setGenericFonts(uint8_t mask) { genericFontsMask_ = mask; }
+  // The family a font-family list resolves to: the named family when the book embeds it,
+  // else the mapped generic family's font, else the named family (shown in the reader font).
+  uint32_t chooseFamily(uint32_t named, CssGenericFamily generic) const;
+  // A family as body-font detection weighs it: what chooseFamily() picks, or 0 (the reader
+  // font) for a named family the book does not embed.
+  uint32_t usableFamily(uint32_t family, CssGenericFamily generic = CssGenericFamily::None) const;
   void setDeferAdvancePrewarm(bool defer) { deferAdvancePrewarm_ = defer; }
   bool prewarmSectionAdvanceStep();
   bool beginParse();

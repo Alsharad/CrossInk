@@ -1809,7 +1809,25 @@ void CrossPointWebServer::handleGetSettings() const {
   bool seenFirst = false;
   JsonDocument doc;
 
+  // The family-font rows list the installed fonts, so only the device list has them; add them
+  // after Publisher fonts there too.
+  std::vector<SettingInfo> familyFonts;
+#if CROSSINK_SCALABLE_FONTS
+  if (sdFontSystem.registry().getFamilyCount() > 0) {
+    for (int i = 0; i < CrossPointSettings::GENERIC_FONT_COUNT; ++i)
+      familyFonts.push_back(buildGenericFontSetting(&sdFontSystem.registry(), i));
+  }
+#endif
+  std::vector<const SettingInfo*> rows;
+  rows.reserve(settings.size() + familyFonts.size());
   for (const auto& s : settings) {
+    rows.push_back(&s);
+    if (s.nameId == StrId::STR_PUBLISHER_FONTS)
+      for (const auto& font : familyFonts) rows.push_back(&font);
+  }
+
+  for (const SettingInfo* row : rows) {
+    const auto& s = *row;
     if (!s.key || !isWebSettingAvailable(s)) continue;  // Skip ACTION-only and unavailable entries.
 
     doc.clear();

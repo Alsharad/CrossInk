@@ -271,6 +271,48 @@ inline SettingInfo buildDictionaryFontFamilySetting(const SdCardFontRegistry* re
   return s;
 }
 
+#if CROSSINK_SCALABLE_FONTS
+// The installed font for one CSS generic family (index into CrossPointSettings::genericFontNames):
+// "Use Reader Font" plus the scalable SD families, which BookFontSystem can open per style.
+inline SettingInfo buildGenericFontSetting(const SdCardFontRegistry* registry, const int index) {
+  static constexpr StrId NAMES[CrossPointSettings::GENERIC_FONT_COUNT] = {
+      StrId::STR_SERIF_FONT, StrId::STR_SANS_SERIF_FONT, StrId::STR_MONOSPACE_FONT, StrId::STR_CURSIVE_FONT};
+  SettingInfo s;
+  s.nameId = NAMES[index];
+  s.type = SettingType::ENUM;
+  s.key = CrossPointSettings::GENERIC_FONT_KEYS[index];
+  s.category = StrId::STR_CAT_READER;
+  s.enumStringValues.push_back(I18N.get(StrId::STR_USE_READER_FONT));
+  std::vector<std::string> familyNames;
+  if (registry) {
+    const auto& families = registry->getFamilies();
+    familyNames.reserve(families.size());
+    s.enumStringValues.reserve(families.size() + 1);
+    for (const auto& family : families) {
+      if (!family.isScalable()) continue;
+      familyNames.push_back(family.name);
+      s.enumStringValues.push_back(family.name);
+    }
+  }
+  s.valueGetter = [familyNames, index]() -> uint8_t {
+    for (size_t i = 0; i < familyNames.size(); ++i) {
+      if (familyNames[i] == SETTINGS.genericFontNames[index]) return static_cast<uint8_t>(i + 1);
+    }
+    return 0;
+  };
+  s.valueSetter = [familyNames, index](const uint8_t value) {
+    char* name = SETTINGS.genericFontNames[index];
+    if (value == 0 || value > familyNames.size()) {
+      name[0] = '\0';
+      return;
+    }
+    strncpy(name, familyNames[value - 1].c_str(), sizeof(SETTINGS.genericFontNames[index]) - 1);
+    name[sizeof(SETTINGS.genericFontNames[index]) - 1] = '\0';
+  };
+  return s;
+}
+#endif
+
 inline SettingInfo buildDictionaryFontSizeSetting(const SdCardFontRegistry* registry) {
   SettingInfo s;
   s.nameId = StrId::STR_DICTIONARY_FONT_SIZE;
@@ -807,6 +849,15 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
     if (fontSizeIt != v.end()) {
       *fontSizeIt = buildFontSizeSetting(registry);
     }
+#if CROSSINK_SCALABLE_FONTS
+    auto publisherIt =
+        std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_PUBLISHER_FONTS; });
+    if (publisherIt != v.end()) {
+      size_t insertIndex = static_cast<size_t>(std::distance(v.begin(), publisherIt) + 1);
+      for (int i = 0; i < CrossPointSettings::GENERIC_FONT_COUNT; ++i)
+        v.insert(v.begin() + insertIndex++, buildGenericFontSetting(registry, i));
+    }
+#endif
   }
   if (dictRegistry) {
     if (dictRegistry->count() > 0) {
@@ -862,10 +913,14 @@ inline std::vector<SettingInfo> buildBookReaderSettingsParentList(const std::vec
 
 inline std::vector<SettingInfo> buildReaderFontSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(11);
+  settings.reserve(15);
   addSettingByName(settings, allSettings, StrId::STR_FONT_FAMILY);
   addSettingByName(settings, allSettings, StrId::STR_FONT_SIZE);
   addSettingByName(settings, allSettings, StrId::STR_PUBLISHER_FONTS);
+  addSettingByName(settings, allSettings, StrId::STR_SERIF_FONT);
+  addSettingByName(settings, allSettings, StrId::STR_SANS_SERIF_FONT);
+  addSettingByName(settings, allSettings, StrId::STR_MONOSPACE_FONT);
+  addSettingByName(settings, allSettings, StrId::STR_CURSIVE_FONT);
   addSettingByName(settings, allSettings, StrId::STR_DICTIONARY_FONT);
   addSettingByName(settings, allSettings, StrId::STR_DICTIONARY_FONT_SIZE);
   addSettingByName(settings, allSettings, StrId::STR_LINE_SPACING);

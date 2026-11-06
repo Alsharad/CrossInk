@@ -343,7 +343,10 @@ ReaderRenderSpec readerRenderSpecForProfile(const int fontId, const uint16_t vie
   spec.embeddedStyle = profile.embeddedStyle;
   if (!spec.embeddedStyle) spec.publisherFonts = PublisherFonts::Off;
 #if CROSSINK_SCALABLE_FONTS
-  if (spec.publisherFonts != PublisherFonts::Off) spec.publisherFontSignature = bookFontSystem.signature();
+  if (spec.publisherFonts != PublisherFonts::Off) {
+    spec.publisherFontSignature = bookFontSystem.signature();
+    spec.genericFonts = bookFontSystem.genericFontsMask();
+  }
 #endif
   spec.focusReadingEnabled = profile.focusReadingEnabled;
   spec.guideReadingEnabled = profile.guideReadingEnabled;

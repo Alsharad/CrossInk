@@ -731,6 +731,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   } else {
     visitor.setPublisherFonts(spec.publisherFonts);
     setEmbeddedFamilies(visitor, spec, epub->getCachePath());
+    visitor.setGenericFonts(spec.genericFonts);
     success = visitor.beginParse();
   }
   while (success && !cancelled) {
@@ -1067,6 +1068,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   build_ = std::move(ctx);
   build_->parser->setPublisherFonts(spec.publisherFonts);
   setEmbeddedFamilies(*build_->parser, spec, epub->getCachePath());
+  build_->parser->setGenericFonts(spec.genericFonts);
   build_->parser->setDeferAdvancePrewarm(buildOptions.deferAdvancePrewarm);
   if (!build_->parser->beginParse()) {
     LOG_ERR("SCT", "Failed to begin incremental section parse");
