@@ -355,7 +355,7 @@ void drawHorizontalBars(GfxRenderer& renderer, const int x, const int y, const i
 void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const int w, const int h,
                           const std::string& bookTitle, const BookReadingStats& stats, const float progressPercent,
                           const bool hasEstimatedTimeLeft, const uint32_t estimatedTimeLeftSeconds,
-                          const StatsLayout& layout) {
+                          const StatsLayout& layout, const bool showPagesPerMinute = true) {
   renderer.drawRect(x, y, w, h);
   renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
   const std::string visibleTitle =
@@ -401,7 +401,11 @@ void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const
   }
   drawStatCell(renderer, x + thirdW, thirdW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_TIME_LEFT));
 
-  snprintf(buf, sizeof(buf), "%.1f", pagesPerMinute(stats.totalPagesTurned, stats.totalReadingSeconds));
+  if (showPagesPerMinute) {
+    snprintf(buf, sizeof(buf), "%.1f", pagesPerMinute(stats.totalPagesTurned, stats.totalReadingSeconds));
+  } else {
+    snprintf(buf, sizeof(buf), "-");
+  }
   drawStatCell(renderer, x + thirdW * 2, thirdW, y + layout.topCardTitleH + rowH, rowH, buf,
                tr(STR_STATS_PAGES_PER_MIN));
 
@@ -460,7 +464,7 @@ void formatDailyDuration(const uint32_t seconds, char* buf, const size_t len) {
 
 void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const int w, const int h, const char* title,
                          const GlobalReadingStats& stats, const StatsLayout& layout,
-                         const DailyReadingStats::Summary* daily = nullptr) {
+                         const DailyReadingStats::Summary* daily = nullptr, const bool showPagesPerMinute = true) {
   renderer.drawRect(x, y, w, h);
   renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
   const bool showRtcStats = shouldShowRtcBasedStats();
@@ -479,7 +483,11 @@ void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const 
   BookReadingStats::formatDuration(stats.totalReadingSeconds, buf, sizeof(buf));
   drawStatCell(renderer, x + thirdW, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_TIME_LBL));
 
-  snprintf(buf, sizeof(buf), "%.1f", pagesPerMinute(stats.totalPagesTurned, stats.totalReadingSeconds));
+  if (showPagesPerMinute) {
+    snprintf(buf, sizeof(buf), "%.1f", pagesPerMinute(stats.totalPagesTurned, stats.totalReadingSeconds));
+  } else {
+    snprintf(buf, sizeof(buf), "-");
+  }
   drawStatCell(renderer, x + thirdW * 2, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_PAGES_PER_MIN));
 
   const uint32_t avgSecs = stats.totalSessions > 0 ? stats.totalReadingSeconds / stats.totalSessions : 0;
@@ -561,12 +569,13 @@ void drawDateAdjustButton(const GfxRenderer& renderer, const int x, const int y,
 void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const std::string& bookTitle,
                             const BookReadingStats& stats, const float progressPercent, const bool hasEstimatedTimeLeft,
                             const uint32_t estimatedTimeLeftSeconds, const bool showButtonHints,
-                            const bool showEditButton, const bool showMoreButton) {
+                            const bool showEditButton, const bool showMoreButton, const char* screenTitle,
+                            const bool showPagesPerMinute) {
   renderer.clearScreen();
   const bool showRtcStats = shouldShowRtcBasedStats();
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto& layout = getStatsLayout(renderer, mappedInput, false, showButtonHints, showRtcStats);
-  drawStatsHeader(renderer, mappedInput, tr(STR_READING_STATS), showButtonHints, true);
+  drawStatsHeader(renderer, mappedInput, screenTitle ? screenTitle : tr(STR_READING_STATS), showButtonHints, true);
   const auto safe = statsSafeArea(renderer, showButtonHints);
   const int cardX = safe.x + metrics.contentSidePadding;
   const int cardW = safe.width - metrics.contentSidePadding * 2;
@@ -586,7 +595,7 @@ void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* map
     const int dayH = sectionCardHeight(layout, static_cast<int>(DAY_LABELS.size()));
     const int bodyH = std::max(layout.topCardH, timeH + layout.cardGap + dayH);
     drawPerBookStatsCard(renderer, cardX, y, leftW, bodyH, bookTitle, stats, progressPercent, hasEstimatedTimeLeft,
-                         estimatedTimeLeftSeconds, layout);
+                         estimatedTimeLeftSeconds, layout, showPagesPerMinute);
     drawSectionCard(renderer, chartX, y, chartW, timeH, tr(STR_STATS_TIME_OF_DAY), layout);
     drawHorizontalBars(renderer, chartX, y, chartW, timeH, stats.timeOfDaySeconds, TIME_BUCKET_LABELS, layout);
     const int dayY = y + timeH + layout.cardGap;
@@ -608,7 +617,7 @@ void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* map
     topCardH += extraTopCardHeight;
 
     drawPerBookStatsCard(renderer, cardX, y, cardW, topCardH, bookTitle, stats, progressPercent, hasEstimatedTimeLeft,
-                         estimatedTimeLeftSeconds, layout);
+                         estimatedTimeLeftSeconds, layout, showPagesPerMinute);
     y += topCardH + layout.cardGap;
 
     drawSectionCard(renderer, cardX, y, cardW, timeOfDayCardH, tr(STR_STATS_TIME_OF_DAY), layout);
@@ -633,7 +642,7 @@ void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* map
       y += std::min(unusedExtraHeight / 3, kStandaloneNoRtcMaxVerticalOffset);
     }
     drawPerBookStatsCard(renderer, cardX, y, cardW, topCardH, bookTitle, stats, progressPercent, hasEstimatedTimeLeft,
-                         estimatedTimeLeftSeconds, layout);
+                         estimatedTimeLeftSeconds, layout, showPagesPerMinute);
   }
 
   if (showButtonHints && mappedInput) {
@@ -646,7 +655,8 @@ void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* map
 
 void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const char* screenTitle,
                            const GlobalReadingStats& stats, const bool showButtonHints, const bool showMoreButton,
-                           const DailyReadingStats::Summary* daily, const bool showSyncAction) {
+                           const DailyReadingStats::Summary* daily, const bool showSyncAction,
+                           const bool showPagesPerMinute) {
   renderer.clearScreen();
   const bool showRtcStats = shouldShowRtcBasedStats();
   // With the daily row the card has three data rows, so it is sized exactly like the per-book card.
@@ -673,7 +683,7 @@ void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mapp
     const int dayH = sectionCardHeight(layout, static_cast<int>(DAY_LABELS.size()));
     const int bodyH = std::max(globalCardH, timeH + layout.cardGap + dayH);
     drawGlobalStatsCard(renderer, cardX, y, leftW, bodyH, tr(STR_STATS_ALL_TIME), stats, layout,
-                        showDailyRow ? daily : nullptr);
+                        showDailyRow ? daily : nullptr, showPagesPerMinute);
     drawSectionCard(renderer, chartX, y, chartW, timeH, tr(STR_STATS_TIME_OF_DAY), layout);
     drawHorizontalBars(renderer, chartX, y, chartW, timeH, stats.timeOfDaySeconds, TIME_BUCKET_LABELS, layout);
     const int dayY = y + timeH + layout.cardGap;
@@ -702,7 +712,7 @@ void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mapp
     globalCardH += extraTopCardHeight;
 
     drawGlobalStatsCard(renderer, cardX, y, cardW, globalCardH, tr(STR_STATS_ALL_TIME), stats, layout,
-                        showDailyRow ? daily : nullptr);
+                        showDailyRow ? daily : nullptr, showPagesPerMinute);
     y += globalCardH + layout.cardGap;
 
     drawSectionCard(renderer, cardX, y, cardW, timeOfDayCardH, tr(STR_STATS_TIME_OF_DAY), layout);
@@ -714,7 +724,8 @@ void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mapp
   } else {
     const int compactContentHeight = headerHeight + layout.topGap + layout.globalCardH;
     globalCardH += std::max(0, availableHeight - compactContentHeight);
-    drawGlobalStatsCard(renderer, cardX, y, cardW, globalCardH, tr(STR_STATS_ALL_TIME), stats, layout);
+    drawGlobalStatsCard(renderer, cardX, y, cardW, globalCardH, tr(STR_STATS_ALL_TIME), stats, layout, nullptr,
+                        showPagesPerMinute);
   }
 
   if (showButtonHints && mappedInput) {
@@ -730,7 +741,7 @@ void renderNoRtcCombinedStatsPage(GfxRenderer& renderer, const MappedInputManage
                                   const float progressPercent, const bool hasEstimatedTimeLeft,
                                   const uint32_t estimatedTimeLeftSeconds, const GlobalReadingStats& deviceStats,
                                   const GlobalReadingStats* allDevicesStats, const bool showButtonHints,
-                                  const bool showSyncAction) {
+                                  const bool showSyncAction, const bool allDevicesHavePages) {
   renderer.clearScreen();
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto& layout = getNoRtcCombinedLayout(renderer, mappedInput, showButtonHints, allDevicesStats != nullptr);
@@ -763,7 +774,7 @@ void renderNoRtcCombinedStatsPage(GfxRenderer& renderer, const MappedInputManage
                         deviceStats, layout);
     if (allDevicesStats) {
       drawGlobalStatsCard(renderer, cardX + (columnW + layout.cardGap) * 2, y, columnW, cardH,
-                          tr(STR_STATS_ALL_DEVICES_SCREEN), *allDevicesStats, layout);
+                          tr(STR_STATS_ALL_DEVICES_SCREEN), *allDevicesStats, layout, nullptr, allDevicesHavePages);
     }
   } else {
     drawPerBookStatsCard(renderer, cardX, y, cardW, perBookCardH, bookTitle, bookStats, progressPercent,
@@ -776,7 +787,7 @@ void renderNoRtcCombinedStatsPage(GfxRenderer& renderer, const MappedInputManage
     if (allDevicesStats) {
       y += layout.cardGap;
       drawGlobalStatsCard(renderer, cardX, y, cardW, allDevicesCardH, tr(STR_STATS_ALL_DEVICES_SCREEN),
-                          *allDevicesStats, layout);
+                          *allDevicesStats, layout, nullptr, allDevicesHavePages);
     }
   }
 

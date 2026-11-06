@@ -364,6 +364,29 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
           KOREADER_STORE.saveToFile();
         },
         "koServerUrl", StrId::STR_SYNC_SERVER));
+    // BookOrbit website login: the stats screen's All Devices pages read BookOrbit with it.
+    add(SettingInfo::DynamicString(
+        StrId::STR_BOOKORBIT_USERNAME, [] { return KOREADER_STORE.getBookOrbitUsername(); },
+        [](const std::string& v) {
+          KOREADER_STORE.setBookOrbitLogin(v, KOREADER_STORE.getBookOrbitPassword());
+          KOREADER_STORE.saveToFile();
+        },
+        "koBookOrbitUsername", StrId::STR_SYNC_SERVER));
+    add(SettingInfo::DynamicString(
+        StrId::STR_BOOKORBIT_PASSWORD, [] { return KOREADER_STORE.getBookOrbitPassword(); },
+        [](const std::string& v) {
+          KOREADER_STORE.setBookOrbitLogin(KOREADER_STORE.getBookOrbitUsername(), v);
+          KOREADER_STORE.saveToFile();
+        },
+        "koBookOrbitPassword", StrId::STR_SYNC_SERVER));
+    add(SettingInfo::DynamicEnum(
+        StrId::STR_READING_STATS, {StrId::STR_OFF, StrId::STR_ON},
+        [] { return static_cast<uint8_t>(KOREADER_STORE.getSyncStats()); },
+        [](uint8_t v) {
+          KOREADER_STORE.setSyncStats(v != 0);
+          KOREADER_STORE.saveToFile();
+        },
+        "koSyncStats", StrId::STR_SYNC_SERVER));
     add(SettingInfo::DynamicEnum(
         StrId::STR_DOCUMENT_MATCHING, {StrId::STR_FILENAME, StrId::STR_BINARY},
         [] { return static_cast<uint8_t>(KOREADER_STORE.getMatchMethod()); },

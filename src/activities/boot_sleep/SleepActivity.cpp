@@ -43,6 +43,7 @@
 #include "fontIds.h"
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
+#include "network/BookOrbitStats.h"
 
 namespace {
 
@@ -290,7 +291,7 @@ BookReadingStats loadBookStatsForPath(const std::string& path) {
   if (cachePath.empty()) {
     return BookReadingStats{};
   }
-  BookReadingStats stats = BookReadingStats::load(cachePath);
+  BookReadingStats stats = BookOrbitStats::bookForDisplay(cachePath, BookReadingStats::load(cachePath));
   if (!BookStatsTracking::isEnabled(cachePath)) {
     BookReadingStats paceOnly;
     paceOnly.setAverageForwardPageMillis(stats.averageForwardPageMillis());
@@ -918,7 +919,9 @@ void SleepActivity::renderReadingStatsSleepScreen() const {
     renderNoRtcCombinedStatsPage(renderer, nullptr, bookTitle, bookStats, progressPercent, false, 0, deviceStats,
                                  hasSyncedStats ? &allDevicesStats : nullptr, false);
   } else {
-    renderPerBookStatsPage(renderer, nullptr, bookTitle, bookStats, progressPercent, false, 0, false, false, false);
+    // BookOrbit's numbers have no page counts.
+    renderPerBookStatsPage(renderer, nullptr, bookTitle, bookStats, progressPercent, false, 0, false, false, false,
+                           nullptr, bookStats.totalPagesTurned > 0);
   }
   if (!sleepCoverFilterInvertsGeneratedScreen()) {
     renderer.invertScreen();
@@ -960,7 +963,7 @@ void SleepActivity::renderMinimalStatsSleepScreen() const {
   }
 
   const BookReadingStats bookStats = loadBookStatsForPath(path);
-  const GlobalReadingStats globalStats = GlobalReadingStats::load();
+  const GlobalReadingStats globalStats = BookOrbitStats::globalForDisplay(GlobalReadingStats::load());
   const float progressPercent = RecentBookProgress::loadPercent(book);
   MinimalTheme theme;
   theme.drawStatsSleepScreen(renderer, book, &bookStats, &globalStats, progressPercent,
@@ -985,7 +988,7 @@ void SleepActivity::renderDashboardSleepScreen() const {
   }
 
   const BookReadingStats bookStats = loadBookStatsForPath(path);
-  const GlobalReadingStats globalStats = GlobalReadingStats::load();
+  const GlobalReadingStats globalStats = BookOrbitStats::globalForDisplay(GlobalReadingStats::load());
   const float progressPercent = RecentBookProgress::loadPercent(book);
   const std::string chapterTitle = loadChapterTitleForPath(path);
   DashboardTheme theme;

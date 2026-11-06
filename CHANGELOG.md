@@ -7,6 +7,7 @@ CrossInk GS is CrossInk v2.0.0-RC with these changes.
 - Add up to two custom HTTP headers to each OPDS server (for example a Cloudflare Access service token), as "Name: value" on the device or in the web settings; they go with the server's feed, description and book requests (CrossPoint #3016).
 - Map the CSS generic families Serif, Sans-serif, Monospace and Cursive to installed fonts in Reader → Font Options or the web settings: book text that falls back to that family uses the chosen font instead of the reader font.
 - Prefer My Family Fonts in Reader → Font Options: a mapped family font wins even over a font the book embeds.
+- Show BookOrbit's reading stats from every device on the stats screen, the stats sleep screens and the Home themes, for the open book and overall, in place of this reader's own numbers, when the sync server is BookOrbit and its website login is set (web settings, or the BookOrbit plugin's sign-in). Sync and Sync Reading Stats fetch them; this reader's own sessions reach BookOrbit through the BookOrbit plugin.
 
 ### Changed
 

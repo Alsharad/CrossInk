@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "BookOrbitStats.h"
 #include "ClippingsUpload.h"
 #include "CrossPointSettings.h"
 #include "activities/reader/BookStatsTracking.h"
@@ -121,6 +122,9 @@ StatsUploadClient::Result ReadingSyncUpload::globalStats(StatsUploadClient& clie
   using Result = StatsUploadClient::Result;
   if (failedStep) *failedStep = GlobalStatsStep::None;
   if (!SETTINGS.shouldTrackReadingStats()) return Result::Skipped;
+  // BookOrbit gets this reader's sessions from its plugin; its totals only come down.
+  if (KOREADER_STORE.usesBookOrbitStats())
+    return globalOutcome(BookOrbitStats::syncGlobal(), GlobalStatsStep::Totals, failedStep);
   GlobalReadingStats global;
   if (!GlobalReadingStats::loadForUpload(global))
     return globalOutcome(client.downloadStreak(), GlobalStatsStep::Streak, failedStep);
@@ -181,16 +185,23 @@ StatsUploadClient::Result ReadingSyncUpload::globalStats(StatsUploadClient& clie
   return Result::Ok;
 }
 
+namespace {
+// XTC books keep stats in their own cache folder; they have no KOReader position.
+std::string statsCachePath(const std::string& path) {
+  return FsHelpers::hasXtcExtension(path) ? Xtc(path, "/.crosspoint").getCachePath()
+                                          : Epub::resolveCachePathForFilePath(path, "/.crosspoint");
+}
+}  // namespace
+
 bool ReadingSyncUpload::loadBookStats(const std::string& path, BookReadingStats& stats) {
   if (!SETTINGS.shouldTrackReadingStats()) return false;
-  // XTC books keep stats in their own cache folder; they have no KOReader position.
-  const auto cache = FsHelpers::hasXtcExtension(path) ? Xtc(path, "/.crosspoint").getCachePath()
-                                                      : Epub::resolveCachePathForFilePath(path, "/.crosspoint");
+  const auto cache = statsCachePath(path);
   return BookStatsTracking::isEnabled(cache) && BookReadingStats::loadForUpload(cache, stats);
 }
 
 bool ReadingSyncUpload::canSyncReadingStats() {
-  return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getServerSupport() == SyncServerSupport::SUPPORTED &&
+  return KOREADER_STORE.hasCredentials() &&
+         (KOREADER_STORE.getServerSupport() == SyncServerSupport::SUPPORTED || KOREADER_STORE.usesBookOrbitStats()) &&
          KOREADER_STORE.getSyncStats() && SETTINGS.shouldTrackReadingStats();
 }
 
@@ -201,6 +212,10 @@ bool ReadingSyncUpload::canSyncClippings() {
 
 StatsUploadClient::Result ReadingSyncUpload::stats(const std::string& path, const std::string& document) {
   using Result = StatsUploadClient::Result;
+  if (KOREADER_STORE.usesBookOrbitStats()) {
+    if (!SETTINGS.shouldTrackReadingStats()) return Result::Skipped;
+    return BookOrbitStats::syncBook(statsCachePath(path), document, displayName(path));
+  }
   BookReadingStats book;
   if (!loadBookStats(path, book)) return Result::Skipped;
   auto payload = makeUniqueNoThrow<char[]>(StatsUploadPayload::CAPACITY);
@@ -227,7 +242,9 @@ ReadingSyncUpload::ExtrasResult ReadingSyncUpload::extras(const std::string& pat
 
 namespace {
 const char* unavailableLabel(const bool clippings) {
-  if (KOREADER_STORE.getServerSupport() == SyncServerSupport::UNSUPPORTED) return tr(STR_NOT_SUPPORTED);
+  if (KOREADER_STORE.getServerSupport() == SyncServerSupport::UNSUPPORTED &&
+      (clippings || !KOREADER_STORE.usesBookOrbitStats()))
+    return tr(STR_NOT_SUPPORTED);
   const bool enabled = clippings ? KOREADER_STORE.getSyncClippings() : KOREADER_STORE.getSyncStats();
   return enabled ? nullptr : tr(STR_OFF);
 }

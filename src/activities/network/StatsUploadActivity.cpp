@@ -1188,6 +1188,14 @@ void StatsUploadActivity::addBookStats(const std::string& bookPath) {
     requestUpdate();
     return;
   }
+  if (KOREADER_STORE.usesBookOrbitStats()) {
+    // BookOrbit's stats only come down, one book at a time; it has this reader's sessions from its plugin.
+    const auto result = ReadingSyncUpload::stats(bookPath, document);
+    if (StatsUploadClient::settled(result)) SyncPending::clear(bookPath, SyncPending::STATS_BIT);
+    recordExtras(result == StatsUploadClient::Result::Ok, false, StatsUploadClient::failed(result), false);
+    requestUpdate();
+    return;
+  }
   if (!batch.add(document.c_str(), stats)) {
     // Full: send what is queued and start a new request with this book.
     if (batch.count() == 0 || !flushBookStats() || !batch.add(document.c_str(), stats)) {
